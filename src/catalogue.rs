@@ -41,6 +41,12 @@
 //!   drifted from the structure of record
 //!   `BDR-FREEZE` — then runs the episode field law
 //!   against that schema.
+//! - Cookbooks (the cookbook fold, Owner ruling
+//!   2026-12-01) carry a second reference set: their
+//!   declared `links[]` resolve against enrolled
+//!   `link-record/1` documents under the same three
+//!   refusals, and every step must name a declared
+//!   link. The census re-runs that law too.
 
 use std::path::{Path, PathBuf};
 
@@ -52,13 +58,15 @@ use crate::garment;
 use crate::native;
 
 pub const MANIFEST_FORMAT: &str = "boudoir-catalogue/1";
-pub const FAMILIES: [&str; 6] = [
+pub const FAMILIES: [&str; 8] = [
     "clothing",
     "expression",
     "character-spec",
     "interaction",
     "evidence",
     "drama",
+    "cookbook",
+    "skill",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -438,7 +446,56 @@ impl Store {
             )));
         }
         let (_, base_document) = self.get_document(base_id)?;
-        native::validate_instance_against_base(document, &base_document)
+        native::validate_instance_against_base(document, &base_document)?;
+        if format == "cookbook/1" {
+            // The cookbook's second relational pass: its
+            // declared `links[]` resolve against enrolled
+            // link records under the same law as the base
+            // (absent refuses by name, pending refuses by
+            // name, a drifted freeze refuses by name), and
+            // the per-step link + ache law runs against
+            // the resolved link documents.
+            let declared = document
+                .get("links")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let mut resolved: Vec<(String, Value)> = Vec::new();
+            for link in &declared {
+                let link_id = link.get("id").and_then(Value::as_str).unwrap_or_default();
+                let named_sha = link
+                    .get("sha256")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let entry = self.get_entry(link_id).ok_or_else(|| {
+                    BdrError::not_found(format!(
+                        "cookbook `{id}`: link `{link_id}` is not enrolled — a cookbook's links resolve only against already-enrolled link records"
+                    ))
+                })?;
+                if entry.status == "pending" {
+                    return Err(BdrError::pending(format!(
+                        "cookbook `{id}`: link `{link_id}` is a pending enrolment; its source has not landed: {}",
+                        entry.pending_source.as_deref().unwrap_or("(unnamed)")
+                    )));
+                }
+                if entry.format != "link-record/1" {
+                    return Err(BdrError::field(format!(
+                        "cookbook `{id}`: link `{link_id}` is enrolled as `{}`, not `link-record/1`",
+                        entry.format
+                    )));
+                }
+                let recorded = entry.sha256.as_deref().unwrap_or_default();
+                if recorded != named_sha {
+                    return Err(BdrError::freeze(format!(
+                        "cookbook `{id}`: link `{link_id}` freeze mismatch — document names {named_sha}, catalogue records {recorded}"
+                    )));
+                }
+                let (_, link_document) = self.get_document(link_id)?;
+                resolved.push((link_id.to_string(), link_document));
+            }
+            native::validate_cookbook_links(document, &resolved)?;
+        }
+        Ok(())
     }
 
     /// The drama family's relational pass: resolve the

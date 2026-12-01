@@ -62,6 +62,38 @@
 //!   artefact's own dialect, as the scene kind's
 //!   freeze is its own.
 //!
+//!
+//! The cookbook fold (Owner ruling 2026-12-01 — the
+//! cookbook surface folds into boudoir as an extended
+//! toolset; the separate ntranch-cookbook server design
+//! is a dead letter) adds three kinds:
+//!
+//! - `cookbook-template/1` — the cookbook structure:
+//!   the step schema (admitted step fields, admitted
+//!   failure behaviours, the binding rule), the link
+//!   kinds, the ache non-bypass law, and the execution
+//!   law (served, never executed), stated verbatim.
+//! - `cookbook/1` — a declarative step plan, an
+//!   instance kind against the enrolled structure. Its
+//!   steps name target links; its declared `links[]`
+//!   pin enrolled link records by freeze, resolved by
+//!   the store under the same refusal law as any base.
+//! - `link-record/1` — one cross-server link: the map
+//!   templates and cookbooks reference. Descriptive
+//!   only; a link grants no authority.
+//! - `skill-record/1` — an estate skill document as a
+//!   catalogue citizen: title, trigger/scope summary,
+//!   dependencies (names, not enrolment references),
+//!   and the document body, served as data.
+//!
+//! The ache law is mechanical, not prose-only: a fixed
+//! vocabulary of override claims (`FORBIDDEN_STEP_CLAIMS`)
+//! refuses by name (`BDR-ACHE`) wherever it appears in
+//! a step, and an ache-targeted step must carry its
+//! operator gate and an `ache_request` block naming
+//! its stop and failure paths (checked relationally,
+//! against the resolved link's namespace).
+//!
 //! Instance law is two-pass. The intrinsic pass (this
 //! module) checks the document's own shape. The
 //! relational pass (`validate_instance_against_base`,
@@ -99,6 +131,8 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         }
         "evidence-template/1" => Some("evidence"),
         "drama-template/1" | "hypnosis2-drama-format/1" => Some("drama"),
+        "cookbook-template/1" | "cookbook/1" | "link-record/1" => Some("cookbook"),
+        "skill-record/1" => Some("skill"),
         _ => None,
     }
 }
@@ -122,6 +156,7 @@ pub fn is_instance_format(format: &str) -> bool {
         "expression-adaptation/1"
             | "interaction-entry/1"
             | "interaction-scene-template/1"
+            | "cookbook/1"
             | "hypnosis2-drama-format/1"
     )
 }
@@ -1283,6 +1318,436 @@ pub fn validate_drama_against_structure(document: &Value, structure: &Value) -> 
     Ok(())
 }
 
+/// The link kinds a `link-record/1` may carry, and the
+/// kinds a cookbook structure may admit.
+pub const LINK_KINDS: [&str; 3] = ["mcp-server", "app", "downstream-reference"];
+
+/// Ache's registry namespace — the value a link
+/// record's `namespace` carries when the link *is*
+/// ache. The ache step law keys on the resolved link
+/// document's namespace, never on the link's id alone.
+pub const ACHE_NAMESPACE: &str = "io.github.NTRanch/ache";
+
+/// Step keys that claim override authority over a
+/// target server — the ache non-bypass law made
+/// mechanical. A cookbook step carrying any of these
+/// keys refuses by name (`BDR-ACHE`) in the intrinsic
+/// pass, before any field law runs: a step is a
+/// request record only, and a claim to arm a target,
+/// alter its ceiling, bypass its `decide()`, or
+/// convert its refusal is refused as what it is.
+pub const FORBIDDEN_STEP_CLAIMS: [&str; 11] = [
+    "arm",
+    "arming",
+    "bypass_decide",
+    "ceiling_override",
+    "clamp_on_refusal",
+    "convert_refusal",
+    "decide_bypass",
+    "force_execute",
+    "override_ceiling",
+    "override_decide",
+    "set_ceiling",
+];
+
+/// The cookbook step's full field set under the
+/// format's own law. The enrolled structure's
+/// `step_schema.step_fields` must cover the core (all
+/// but `ache_request`); the relational pass re-checks
+/// each step against the structure's declared set.
+pub const STEP_FIELDS: [&str; 10] = [
+    "step_id",
+    "purpose",
+    "link",
+    "tool",
+    "bindings",
+    "gate",
+    "expected_output",
+    "verification",
+    "failure_behaviour",
+    "ache_request",
+];
+
+/// Step fields every step carries (all but the
+/// ache-only `ache_request` block).
+pub const STEP_CORE_FIELDS: [&str; 9] = [
+    "step_id",
+    "purpose",
+    "link",
+    "tool",
+    "bindings",
+    "gate",
+    "expected_output",
+    "verification",
+    "failure_behaviour",
+];
+
+fn scan_step_claims(step: &Map<String, Value>, ctx: &str) -> BdrResult<()> {
+    for key in step.keys() {
+        if FORBIDDEN_STEP_CLAIMS.contains(&key.as_str()) {
+            return Err(BdrError::ache(format!(
+                "{ctx}: step claims `{key}` — a cookbook step is a request record only; it cannot arm a target, alter a ceiling, bypass decide(), or convert a refusal"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_cookbook_structure(document: &Value) -> BdrResult<()> {
+    let ctx = "cookbook-template";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "step_schema",
+            "link_kinds",
+            "ache_law",
+            "execution_law",
+        ],
+        ctx,
+    )?;
+    let schema = req_obj(obj, "step_schema", ctx)?;
+    exact_fields(
+        schema,
+        &["step_fields", "failure_behaviours", "binding_rule"],
+        &format!("{ctx}.step_schema"),
+    )?;
+    let step_fields = str_arr(
+        schema.get("step_fields").expect("field present"),
+        &format!("{ctx}.step_schema.step_fields"),
+    )?;
+    for field in STEP_CORE_FIELDS {
+        if !step_fields.iter().any(|f| f == field) {
+            return Err(BdrError::field(format!(
+                "{ctx}.step_schema: `step_fields` must admit the step core field `{field}`"
+            )));
+        }
+    }
+    let behaviours = str_arr(
+        schema.get("failure_behaviours").expect("field present"),
+        &format!("{ctx}.step_schema.failure_behaviours"),
+    )?;
+    if !behaviours.iter().any(|b| b == "stop") {
+        return Err(BdrError::field(format!(
+            "{ctx}.step_schema: `failure_behaviours` must admit `stop` — a cookbook can always stop"
+        )));
+    }
+    req_str(schema, "binding_rule", &format!("{ctx}.step_schema"))?;
+    let kinds = str_arr(
+        obj.get("link_kinds").expect("field present"),
+        &format!("{ctx}.link_kinds"),
+    )?;
+    for kind in &kinds {
+        if !LINK_KINDS.contains(&kind.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}.link_kinds: unknown link kind `{kind}`"
+            )));
+        }
+    }
+    req_str(obj, "ache_law", ctx)?;
+    req_str(obj, "execution_law", ctx)?;
+    Ok(())
+}
+
+fn opt_str(obj: &Map<String, Value>, field: &str, ctx: &str) -> BdrResult<Option<String>> {
+    match obj.get(field) {
+        Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let text = v.as_str().ok_or_else(|| {
+                BdrError::field(format!("{ctx}: `{field}` must be a string or null"))
+            })?;
+            if text.trim().is_empty() {
+                return Err(BdrError::field(format!(
+                    "{ctx}: `{field}` must be non-empty when present"
+                )));
+            }
+            Ok(Some(text.to_string()))
+        }
+        None => Err(BdrError::field(format!("{ctx}: missing field `{field}`"))),
+    }
+}
+
+fn validate_link_record(document: &Value) -> BdrResult<()> {
+    let ctx = "link-record";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "title",
+            "kind",
+            "namespace",
+            "repository",
+            "role",
+            "tool_groups",
+            "directions",
+            "bloch_note",
+            "version_source",
+        ],
+        ctx,
+    )?;
+    req_str(obj, "title", ctx)?;
+    let kind = req_str(obj, "kind", ctx)?;
+    if !LINK_KINDS.contains(&kind) {
+        return Err(BdrError::field(format!(
+            "{ctx}: unknown link kind `{kind}`"
+        )));
+    }
+    // A server link names its registry namespace; an
+    // app or downstream reference may carry null where
+    // no namespace exists. A present value is a real
+    // one (non-empty), never a placeholder.
+    opt_str(obj, "namespace", ctx)?;
+    opt_str(obj, "repository", ctx)?;
+    req_str(obj, "role", ctx)?;
+    str_arr(
+        obj.get("tool_groups").expect("field present"),
+        &format!("{ctx}.tool_groups"),
+    )?;
+    str_arr(
+        obj.get("directions").expect("field present"),
+        &format!("{ctx}.directions"),
+    )?;
+    req_str(obj, "bloch_note", ctx)?;
+    req_str(obj, "version_source", ctx)?;
+    Ok(())
+}
+
+fn validate_skill_record(document: &Value) -> BdrResult<()> {
+    let ctx = "skill-record";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "title",
+            "summary",
+            "dependencies",
+            "body",
+        ],
+        ctx,
+    )?;
+    req_str(obj, "title", ctx)?;
+    req_str(obj, "summary", ctx)?;
+    // Dependencies are names — skills, servers,
+    // libraries the skill relies on — recorded as
+    // data. They are not enrolment references and are
+    // never resolved against the catalogue.
+    str_arr_maybe_empty(
+        obj.get("dependencies").expect("field present"),
+        &format!("{ctx}.dependencies"),
+    )?;
+    req_str(obj, "body", ctx)?;
+    Ok(())
+}
+
+fn validate_cookbook(document: &Value) -> BdrResult<()> {
+    let ctx = "cookbook";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "base_template",
+            "title",
+            "summary",
+            "parameters",
+            "links",
+            "steps",
+        ],
+        ctx,
+    )?;
+    read_base_template(document, ctx, "cookbook-template/1")?;
+    req_str(obj, "title", ctx)?;
+    req_str(obj, "summary", ctx)?;
+    let parameters = obj
+        .get("parameters")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: `parameters` must be an array")))?;
+    let mut seen_params = std::collections::BTreeSet::new();
+    for (i, parameter) in parameters.iter().enumerate() {
+        let pctx = format!("{ctx}.parameters[{i}]");
+        let parameter = parameter
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{pctx}: must be an object")))?;
+        exact_fields(
+            parameter,
+            &["name", "type", "required", "description"],
+            &pctx,
+        )?;
+        let name = req_str(parameter, "name", &pctx)?.to_string();
+        if !seen_params.insert(name.clone()) {
+            return Err(BdrError::field(format!(
+                "{pctx}: duplicate parameter `{name}`"
+            )));
+        }
+        req_str(parameter, "type", &pctx)?;
+        if parameter.get("required").and_then(Value::as_bool).is_none() {
+            return Err(BdrError::field(format!(
+                "{pctx}: `required` must be a boolean"
+            )));
+        }
+        req_str(parameter, "description", &pctx)?;
+    }
+    let links = req_arr(obj, "links", ctx)?;
+    let mut seen_links = std::collections::BTreeSet::new();
+    for (i, link) in links.iter().enumerate() {
+        let lctx = format!("{ctx}.links[{i}]");
+        let link = link
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{lctx}: must be an object")))?;
+        exact_fields(link, &["id", "sha256"], &lctx)?;
+        let link_id = req_str(link, "id", &lctx)?.to_string();
+        if !seen_links.insert(link_id.clone()) {
+            return Err(BdrError::field(format!(
+                "{lctx}: duplicate link `{link_id}`"
+            )));
+        }
+        req_sha256(link, "sha256", &lctx)?;
+    }
+    let steps = req_arr(obj, "steps", ctx)?;
+    let mut seen_steps = std::collections::BTreeSet::new();
+    for (i, step) in steps.iter().enumerate() {
+        let sctx = format!("{ctx}.steps[{i}]");
+        let step = step
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{sctx}: must be an object")))?;
+        // The claim scan runs before field law: an
+        // override claim refuses as an override claim
+        // (BDR-ACHE), never as a generic unknown field.
+        scan_step_claims(step, &sctx)?;
+        fields_within(step, &STEP_FIELDS, &sctx)?;
+        for field in STEP_CORE_FIELDS {
+            if !step.contains_key(field) {
+                return Err(BdrError::field(format!("{sctx}: missing field `{field}`")));
+            }
+        }
+        let step_id = req_str(step, "step_id", &sctx)?.to_string();
+        if !seen_steps.insert(step_id.clone()) {
+            return Err(BdrError::field(format!(
+                "{sctx}: duplicate step_id `{step_id}`"
+            )));
+        }
+        let sctx = format!("{sctx} (`{step_id}`)");
+        req_str(step, "purpose", &sctx)?;
+        req_str(step, "link", &sctx)?;
+        req_str(step, "tool", &sctx)?;
+        let bindings = req_obj(step, "bindings", &sctx)?;
+        for (name, value) in bindings {
+            if !(value.is_string() || value.is_number() || value.is_boolean()) {
+                return Err(BdrError::field(format!(
+                    "{sctx}.bindings: binding `{name}` must be a scalar (a parameter reference, a step output reference, or a literal)"
+                )));
+            }
+        }
+        match step.get("gate") {
+            Some(Value::Null) => {}
+            Some(v) => {
+                let gate = v.as_str().ok_or_else(|| {
+                    BdrError::field(format!("{sctx}: `gate` must be a string or null"))
+                })?;
+                if gate.trim().is_empty() {
+                    return Err(BdrError::field(format!(
+                        "{sctx}: `gate` must be non-empty when present"
+                    )));
+                }
+            }
+            None => unreachable!("core field presence checked above"),
+        }
+        req_str(step, "expected_output", &sctx)?;
+        req_str(step, "verification", &sctx)?;
+        req_str(step, "failure_behaviour", &sctx)?;
+        if let Some(request) = step.get("ache_request") {
+            let request = request.as_object().ok_or_else(|| {
+                BdrError::field(format!("{sctx}: `ache_request` must be an object"))
+            })?;
+            exact_fields(
+                request,
+                &["stop_path", "failure_path"],
+                &format!("{sctx}.ache_request"),
+            )?;
+            req_str(request, "stop_path", &format!("{sctx}.ache_request"))?;
+            req_str(request, "failure_path", &format!("{sctx}.ache_request"))?;
+        }
+    }
+    Ok(())
+}
+
+/// The cookbook link pass (driven by the store, which
+/// has already resolved the declared `links[]` against
+/// enrolled link records and refused absent, pending,
+/// and freeze-mismatched links by name): every step
+/// names a declared link, and the ache law binds per
+/// step against the resolved link's namespace.
+pub fn validate_cookbook_links(document: &Value, links: &[(String, Value)]) -> BdrResult<()> {
+    let ctx = "cookbook";
+    let obj = document.as_object().expect("envelope checked object");
+    let declared: Vec<String> = obj
+        .get("links")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|l| l.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let steps = obj
+        .get("steps")
+        .and_then(Value::as_array)
+        .expect("intrinsic pass checked steps");
+    for (i, step) in steps.iter().enumerate() {
+        let step = step.as_object().expect("intrinsic pass checked step");
+        let step_id = step
+            .get("step_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let sctx = format!("{ctx}.steps[{i}] (`{step_id}`)");
+        let link_id = step.get("link").and_then(Value::as_str).unwrap_or_default();
+        if !declared.iter().any(|d| d == link_id) {
+            return Err(BdrError::field(format!(
+                "{sctx}: link `{link_id}` is not among the cookbook's declared links — a step targets only a link the cookbook declares and pins"
+            )));
+        }
+        let link_doc = links
+            .iter()
+            .find(|(id, _)| id == link_id)
+            .map(|(_, doc)| doc)
+            .expect("store resolved every declared link");
+        let is_ache = link_doc.get("namespace").and_then(Value::as_str) == Some(ACHE_NAMESPACE);
+        if is_ache {
+            let gate = step.get("gate").and_then(Value::as_str).unwrap_or_default();
+            if gate.trim().is_empty() {
+                return Err(BdrError::ache(format!(
+                    "{sctx}: an ache step names the explicit operator gate — this step's `gate` is empty"
+                )));
+            }
+            if !step.contains_key("ache_request") {
+                return Err(BdrError::ache(format!(
+                    "{sctx}: an ache step carries an `ache_request` block naming its stop path and failure path — this step carries none"
+                )));
+            }
+        } else if step.contains_key("ache_request") {
+            return Err(BdrError::field(format!(
+                "{sctx}: `ache_request` rides only on a step whose link is ache; link `{link_id}` is not ache"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The Kama catalogue of record attests entry fields
 /// beyond the entry structure's core `entry_fields`
 /// list — cross-reference and provenance fields the
@@ -1512,6 +1977,56 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
             }
             Ok(())
         }
+        "cookbook/1" => {
+            let ctx = "cookbook";
+            let schema = base
+                .get("step_schema")
+                .and_then(Value::as_object)
+                .ok_or_else(|| {
+                    BdrError::field("base structure: missing `step_schema` object".to_string())
+                })?;
+            let step_fields_value = schema.get("step_fields").cloned().unwrap_or(Value::Null);
+            let admitted = str_arr(&step_fields_value, "base structure step_schema.step_fields")?;
+            let behaviours_value = schema
+                .get("failure_behaviours")
+                .cloned()
+                .unwrap_or(Value::Null);
+            let behaviours = str_arr(
+                &behaviours_value,
+                "base structure step_schema.failure_behaviours",
+            )?;
+            let obj = document.as_object().expect("envelope checked object");
+            let steps = obj
+                .get("steps")
+                .and_then(Value::as_array)
+                .expect("intrinsic pass checked steps");
+            for (i, step) in steps.iter().enumerate() {
+                let step = step.as_object().expect("intrinsic pass checked step");
+                let step_id = step
+                    .get("step_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let sctx = format!("{ctx}.steps[{i}] (`{step_id}`)");
+                for key in step.keys() {
+                    if !admitted.contains(key) {
+                        return Err(BdrError::field(format!(
+                            "{sctx}: unknown field `{key}` (not admitted by the cookbook structure's step schema)"
+                        )));
+                    }
+                }
+                let behaviour = step
+                    .get("failure_behaviour")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !behaviours.iter().any(|b| b == behaviour) {
+                    return Err(BdrError::field(format!(
+                        "{sctx}: failure_behaviour `{behaviour}` is not admitted by the cookbook structure (admitted: {})",
+                        behaviours.join(", ")
+                    )));
+                }
+            }
+            Ok(())
+        }
         other => Err(BdrError::format(format!(
             "`{other}` is not an instance format"
         ))),
@@ -1532,6 +2047,10 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "interaction-scene-template/1" => validate_interaction_scene(document)?,
         "drama-template/1" => validate_drama_structure(document)?,
         "hypnosis2-drama-format/1" => validate_drama_template(document)?,
+        "cookbook-template/1" => validate_cookbook_structure(document)?,
+        "cookbook/1" => validate_cookbook(document)?,
+        "link-record/1" => validate_link_record(document)?,
+        "skill-record/1" => validate_skill_record(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"

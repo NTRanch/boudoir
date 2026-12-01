@@ -14,6 +14,24 @@
 //! refuses, a delta key outside the base algebra refuses
 //! by name, and instance enrolment is twin-run
 //! deterministic.
+//!
+//! The drama family (0.3.0) adds its controls: the
+//! shipped template's freeze pinned to the T4 freeze
+//! of record, a drama template against no enrolled
+//! structure refuses by name, a tampered embedded
+//! schema refuses (BDR-FREEZE), a command carrying
+//! the retired id 100 refuses by name, the b3 slot
+//! is carried and a b4 slot refuses, and a structure
+//! carrying id 100 refuses by name.
+//!
+//! The cookbook fold (0.4.0) adds its controls: a
+//! cookbook against an unenrolled structure refuses by
+//! name, a dangling link refuses by name, a drifted
+//! link freeze refuses, a step targeting an undeclared
+//! link refuses, a step claiming to arm ache refuses
+//! by name (BDR-ACHE), an ache step without its
+//! ache_request block refuses, there is no run path,
+//! and cookbook enrolment is twin-run deterministic.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -98,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(151));
+    assert_eq!(census["checked"], json!(162));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -129,7 +147,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(151));
+    assert_eq!(a["count"], json!(162));
 }
 
 #[test]
@@ -513,6 +531,237 @@ fn scene_template_tamper_refused() {
         .get_document("INT-III")
         .expect_err("tampered scene freeze must be refused");
     assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+}
+
+#[test]
+fn cookbook_surface_present_and_valid() {
+    // The folded surface, end to end through the tools:
+    // both cookbooks validate against their structure
+    // and links; the lists, gets, and link map serve.
+    let mut store = shipped();
+    for id in ["episode-voice-pass", "ache-scene-request"] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+        assert_eq!(out["format"], json!("cookbook/1"), "{id}");
+    }
+    let list = call(&mut store, "cookbook_list", json!({})).expect("cookbook list");
+    assert_eq!(list["count"], json!(2));
+    let got = call(
+        &mut store,
+        "cookbook_get",
+        json!({"id": "ache-scene-request"}),
+    )
+    .expect("cookbook get");
+    assert_eq!(got["document"]["format"], json!("cookbook/1"));
+    assert_eq!(got["document"]["steps"].as_array().expect("steps").len(), 3);
+    let links = call(&mut store, "link_catalog", json!({})).expect("link catalog");
+    assert_eq!(links["count"], json!(5));
+    let servers =
+        call(&mut store, "link_catalog", json!({"kind": "mcp-server"})).expect("link kind filter");
+    assert_eq!(servers["count"], json!(5));
+    let skills = call(&mut store, "skill_list", json!({})).expect("skill list");
+    assert_eq!(skills["count"], json!(3));
+    let skill = call(&mut store, "skill_get", json!({"id": "hypno-technique"})).expect("skill get");
+    assert!(
+        skill["document"]["body"]
+            .as_str()
+            .expect("skill body")
+            .contains("SSB-AM"),
+        "the enrolled body is the skill document itself"
+    );
+}
+
+#[test]
+fn cookbook_get_wrong_kind_refused() {
+    // A skill id is not a cookbook and a cookbook id is
+    // not a skill; each get refuses the other by name.
+    let mut store = shipped();
+    let err = call(&mut store, "cookbook_get", json!({"id": "hypno-technique"}))
+        .expect_err("a skill id is not a cookbook");
+    assert_eq!(err.code, "BDR-FORMAT", "got: {}", err.message);
+    let err = call(&mut store, "skill_get", json!({"id": "ache-scene-request"}))
+        .expect_err("a cookbook id is not a skill");
+    assert_eq!(err.code, "BDR-FORMAT", "got: {}", err.message);
+}
+
+#[test]
+fn cookbook_never_executes() {
+    // CONTROL: there is no run path. The execution law
+    // is structural — the dispatch table refuses the
+    // name outright, for any id.
+    let mut store = shipped();
+    let err = call(
+        &mut store,
+        "cookbook_run",
+        json!({"id": "ache-scene-request"}),
+    )
+    .expect_err("cookbook_run must not exist");
+    assert!(err.message.contains("unknown tool"), "got: {}", err.message);
+}
+
+#[test]
+fn cookbook_unenrolled_structure_refused() {
+    // CONTROL: a cookbook enrols only against an
+    // already-enrolled structure. Into a fresh, empty
+    // catalogue the base is absent and refuses by name.
+    let dir = temp_dir("cookbook-no-structure");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let document = shipped_doc("episode-voice-pass");
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document,
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("unenrolled structure must refuse");
+    assert_eq!(err.code, "BDR-NOTFOUND", "got: {}", err.message);
+    assert!(
+        err.message.contains("cookbook-structure"),
+        "refusal names the structure: {}",
+        err.message
+    );
+}
+
+#[test]
+fn cookbook_dangling_link_refused() {
+    // CONTROL: a cookbook pinning a link that is not
+    // enrolled refuses by name (BDR-NOTFOUND) — links
+    // resolve like bases do.
+    let mut document = shipped_doc("episode-voice-pass");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-cookbook-dangling"));
+    obj["links"] = json!([{"id": "no-such-link", "sha256": "0".repeat(64)}]);
+    let (_dir, out) = enrol_into_scratch("cookbook-dangling", document, "nsfw");
+    let err = out.expect_err("dangling link must be refused");
+    assert_eq!(err.code, "BDR-NOTFOUND", "got: {}", err.message);
+    assert!(
+        err.message.contains("no-such-link"),
+        "refusal names the link: {}",
+        err.message
+    );
+}
+
+#[test]
+fn cookbook_link_freeze_mismatch_refused() {
+    // CONTROL: a cookbook pinning an enrolled link at
+    // the wrong freeze refuses (BDR-FREEZE), naming the
+    // link and both hashes.
+    let mut document = shipped_doc("episode-voice-pass");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-cookbook-drift"));
+    let named = obj["links"][0]["sha256"]
+        .as_str()
+        .expect("link freeze")
+        .to_string();
+    let flipped = format!(
+        "{}{}",
+        if named.starts_with('0') { "1" } else { "0" },
+        &named[1..]
+    );
+    obj["links"][0]["sha256"] = json!(flipped);
+    let (_dir, out) = enrol_into_scratch("cookbook-drift", document, "nsfw");
+    let err = out.expect_err("drifted link freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+    assert!(
+        err.message.contains("torori"),
+        "refusal names the link: {}",
+        err.message
+    );
+}
+
+#[test]
+fn cookbook_step_undeclared_link_refused() {
+    // CONTROL: a step may target only a link the
+    // cookbook itself declares and pins. `ardor` is an
+    // enrolled link record, but this cookbook does not
+    // declare it — the step refuses by name.
+    let mut document = shipped_doc("episode-voice-pass");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-cookbook-undeclared"));
+    obj["steps"][0]["link"] = json!("ardor");
+    let (_dir, out) = enrol_into_scratch("cookbook-undeclared", document, "nsfw");
+    let err = out.expect_err("undeclared step link must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("ardor"),
+        "refusal names the link: {}",
+        err.message
+    );
+}
+
+#[test]
+fn cookbook_ache_override_claim_refused() {
+    // CONTROL: a step claiming to arm ache refuses by
+    // name (BDR-ACHE), naming the claim — the claim scan
+    // fires before field law, so the refusal is the ache
+    // law's, not a generic unknown-field refusal.
+    let mut document = shipped_doc("ache-scene-request");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-cookbook-override"));
+    obj["steps"][0]
+        .as_object_mut()
+        .expect("step object")
+        .insert("arm".into(), json!(true));
+    let (_dir, out) = enrol_into_scratch("cookbook-override", document, "nsfw");
+    let err = out.expect_err("an arming claim must be refused");
+    assert_eq!(err.code, "BDR-ACHE", "got: {}", err.message);
+    assert!(
+        err.message.contains("`arm`"),
+        "refusal names the claim: {}",
+        err.message
+    );
+}
+
+#[test]
+fn cookbook_ache_step_without_request_block_refused() {
+    // CONTROL: an ache step without its ache_request
+    // block (stop path + failure path) refuses by name
+    // (BDR-ACHE) — the paths are part of the step, not
+    // a courtesy.
+    let mut document = shipped_doc("ache-scene-request");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-cookbook-no-request"));
+    obj["steps"][0]
+        .as_object_mut()
+        .expect("step object")
+        .remove("ache_request");
+    let (_dir, out) = enrol_into_scratch("cookbook-no-request", document, "nsfw");
+    let err = out.expect_err("ache step without ache_request must be refused");
+    assert_eq!(err.code, "BDR-ACHE", "got: {}", err.message);
+    assert!(
+        err.message.contains("ache_request"),
+        "refusal names the missing block: {}",
+        err.message
+    );
+}
+
+#[test]
+fn cookbook_enrol_twin_run_deterministic() {
+    // CONTROL: the same cookbook enrolment into two
+    // scratch copies of the shipped catalogue produces
+    // the same outcome freeze and byte-identical store
+    // state.
+    let mut document = shipped_doc("episode-voice-pass");
+    document
+        .as_object_mut()
+        .expect("object")
+        .insert("id".into(), json!("gate-cookbook-twin"));
+    let (dir_a, out_a) = enrol_into_scratch("cookbook-twin-a", document.clone(), "nsfw");
+    let (dir_b, out_b) = enrol_into_scratch("cookbook-twin-b", document, "nsfw");
+    let a = out_a.expect("twin a enrols");
+    let b = out_b.expect("twin b enrols");
+    assert_eq!(a["freeze_sha256"], b["freeze_sha256"]);
+    for rel in ["catalogue.json", "templates/gate-cookbook-twin.json"] {
+        assert_eq!(
+            fs::read(dir_a.join(rel)).expect("read a"),
+            fs::read(dir_b.join(rel)).expect("read b"),
+            "twin-run bytes differ for {rel}"
+        );
+    }
 }
 
 #[test]

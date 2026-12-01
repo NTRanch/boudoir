@@ -54,6 +54,10 @@ impl BdrError {
         BdrError::new("BDR-LABEL", message)
     }
 
+    pub fn ache(message: String) -> Self {
+        BdrError::new("BDR-ACHE", message)
+    }
+
     pub fn io(message: String) -> Self {
         BdrError::new("BDR-IO", message)
     }

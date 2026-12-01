@@ -231,3 +231,85 @@ law is the enrolment law above. As everywhere in
 this catalogue, the conformance census re-runs the
 relational law, so a structure that moves under its
 templates fails the census.
+
+## Cookbook family (the cookbook fold, Owner ruling 2026-12-01)
+
+The cookbook surface folds into boudoir as an extended toolset —
+one server, one catalogue, one enrolment discipline. Three kinds:
+
+### `cookbook-template/1` — the cookbook structure
+
+`{format, id, version, provenance, step_schema, link_kinds,
+ache_law, execution_law}`. `step_schema` is `{step_fields[],
+failure_behaviours[], binding_rule}`: the admitted step vocabulary,
+the admitted failure behaviours, and the binding rule (bindings map
+argument names to `$param.<name>` references, `$step.<id>.<field>`
+output references, or literals — data for the executing client,
+never an instruction this server runs). `step_fields` must admit
+the step core (`step_id`, `purpose`, `link`, `tool`, `bindings`,
+`gate`, `expected_output`, `verification`, `failure_behaviour`);
+`failure_behaviours` must admit `stop`. `ache_law` and
+`execution_law` carry the family's two governing laws verbatim in
+substance: a step addressed to ache is a request record only, and
+boudoir serves cookbooks — it never executes them.
+
+### `cookbook/1` — a declarative step plan (instance kind)
+
+`{format, id, version, provenance, base_template, title, summary,
+parameters[], links[], steps[]}`. `base_template` names the
+enrolled cookbook structure under the general instance law.
+`parameters[]` are `{name, type, required, description}`, names
+unique. `links[]` are `{id, sha256}` pins of enrolled
+`link-record/1` documents, resolved by the store under the same
+refusal law as a base: an absent link refuses by name
+(`BDR-NOTFOUND`), a pending link by name (`BDR-PENDING`), a drifted
+freeze (`BDR-FREEZE`, both hashes named). `steps[]` are
+`{step_id, purpose, link, tool, bindings, gate, expected_output,
+verification, failure_behaviour}` plus an optional `ache_request`;
+step ids are unique, `bindings` values are scalars, `gate` is a
+string or null. Relationally: every step field must be admitted by
+the structure's `step_fields`, every `failure_behaviour` by its
+`failure_behaviours`, and every step's `link` must be one of the
+cookbook's declared `links[]`.
+
+**The ache law, mechanically.** A fixed vocabulary of override
+claims — `arm`, `arming`, `set_ceiling`, `ceiling_override`,
+`override_ceiling`, `bypass_decide`, `decide_bypass`,
+`override_decide`, `clamp_on_refusal`, `convert_refusal`,
+`force_execute` — refuses by name (`BDR-ACHE`) wherever it appears
+as a step key, in the intrinsic pass, before field law runs. A step
+whose resolved link is ache (its link record's namespace is
+`io.github.NTRanch/ache`) must additionally name a non-empty
+operator `gate` and carry an `ache_request` block — `{stop_path,
+failure_path}`, both non-empty — and an `ache_request` block on any
+other step refuses by name. A refusal from ache terminates the step
+or branch; nothing in a cookbook converts it.
+
+**Execution law.** There is no `cookbook_run` tool and no execution
+path in the server. `cookbook_get` returns the plan as data; a
+client or operator executes the steps through the target servers,
+preserving each target's own authentication, authorization, and
+safety gates.
+
+### `link-record/1` — one cross-server link
+
+`{format, id, version, provenance, title, kind, namespace,
+repository, role, tool_groups[], directions[], bloch_note,
+version_source}`. The document's `id` is the link id cookbooks pin.
+`kind ∈ mcp-server | app | downstream-reference`; `namespace` and
+`repository` are strings or null (a present value is a real one,
+never a placeholder); `tool_groups` and `directions` are non-empty
+string arrays, stated from the target's own manifest and role. A
+link is descriptive only: it grants no authority, performs no call,
+and is not a publication route.
+
+## `skill-record/1` (skill family)
+
+`{format, id, version, provenance, title, summary, dependencies[],
+body}`. An estate skill document as a catalogue citizen: `summary`
+is its trigger/scope statement, `dependencies` are names (skills,
+servers, libraries the skill relies on) recorded as data — never
+enrolment references, never resolved against the catalogue — and
+`body` is the skill document verbatim. `skill_get` serves the
+record as data; inclusion in the catalogue does not by itself
+promote a document to trusted or installed status in any client.

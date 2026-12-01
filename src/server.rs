@@ -40,8 +40,12 @@ const INSTRUCTIONS: &str = "Boudoir — the NTRanch NSFW template registry and r
     catalogue lists, fetches, validates, resolves (the clothing family's measurement binding), \
     and enrols templates under governance: no provenance, no enrolment; a tampered freeze is a \
     refusal, never a warning. Pending entries are named slots whose source workflow has not \
-    landed — they are listed honestly and refused by name on read. NSFW-pure content lives \
-    here and never crosses to the SFW side.";
+    landed — they are listed honestly and refused by name on read. The cookbook surface serves \
+    declarative multi-server step plans (cookbook_list / cookbook_get), estate skill documents \
+    (skill_list / skill_get), and the cross-server link map (link_catalog): cookbooks are \
+    served as data and never executed here, a cookbook step addressed to ache is a request \
+    record only, and a link grants no authority. NSFW-pure content lives here and never \
+    crosses to the SFW side.";
 
 fn s() -> Value {
     json!({"type": "string"})
@@ -76,7 +80,7 @@ fn tool_definitions() -> Vec<Tool> {
     let specs: Vec<(&str, &str, serde_json::Map<String, Value>)> = vec![
         (
             "catalogue_list",
-            "List catalogue entries (id, family, format, freeze hash, provenance, Bloch content label, status). Pending enrolments are listed with their named source. Optional `family` filter: clothing | expression | character-spec | interaction | evidence.",
+            "List catalogue entries (id, family, format, freeze hash, provenance, Bloch content label, status). Pending enrolments are listed with their named source. Optional `family` filter: clothing | expression | character-spec | interaction | evidence | cookbook | skill.",
             schema(&[("family", s())], &[]),
         ),
         (
@@ -108,6 +112,31 @@ fn tool_definitions() -> Vec<Tool> {
                 ],
                 &["document", "content_label", "provenance"],
             ),
+        ),
+        (
+            "cookbook_list",
+            "List enrolled cookbooks (declarative multi-server step plans): id, format, freeze hash, provenance, Bloch content label, status.",
+            schema(&[], &[]),
+        ),
+        (
+            "cookbook_get",
+            "Fetch one enrolled cookbook by id, freeze-verified against the manifest. The cookbook is served as data and is NEVER executed by this server; a client or operator executes its steps through the target servers under their own gates. An id that is not a cookbook is refused by name (BDR-FORMAT).",
+            schema(&[("id", s())], &["id"]),
+        ),
+        (
+            "skill_list",
+            "List enrolled skill records (estate skill documents held as catalogue citizens): id, format, freeze hash, provenance, Bloch content label, status.",
+            schema(&[], &[]),
+        ),
+        (
+            "skill_get",
+            "Fetch one enrolled skill record by id, freeze-verified against the manifest: title, trigger/scope summary, dependencies, and the document body, served as data. An id that is not a skill record is refused by name (BDR-FORMAT).",
+            schema(&[("id", s())], &["id"]),
+        ),
+        (
+            "link_catalog",
+            "The cross-server link map: every enrolled link record (the NTRanch servers and apps templates and cookbooks reference), freeze-verified, with kind, namespace, role, and tool groups. Optional `kind` filter: mcp-server | app | downstream-reference. Descriptive only — a link grants no authority and performs no call.",
+            schema(&[("kind", s())], &[]),
         ),
     ];
     specs

@@ -22,6 +22,11 @@ qompassai.
 | `template_validate` | Validate a document (or an enrolled id) under its family's law; reports the freeze hash. |
 | `template_resolve` | Bind an enrolled clothing template to a `body-parameters/1` document under an optional parameter assignment → `resolved-garment/1` / `resolved-hair/1`. Pure and deterministic; other families refuse by name. |
 | `template_enrol` | Governed enrolment: provenance required, freeze computed, whole-catalogue census re-run with rollback on failure. A pending slot of the same id + family is fulfilled. |
+| `cookbook_list` | List enrolled cookbooks (declarative multi-server step plans). |
+| `cookbook_get` | Fetch one cookbook, freeze-verified. Served as data — **never executed** by this server; there is no run tool. |
+| `skill_list` | List enrolled skill records (estate skill documents as catalogue citizens). |
+| `skill_get` | Fetch one skill record: title, trigger/scope summary, dependencies, and the document body, served as data. |
+| `link_catalog` | The cross-server link map: every enrolled link record, freeze-verified; optional `kind` filter. Descriptive only — a link grants no authority. |
 
 ## Families (V1)
 
@@ -57,6 +62,25 @@ ladder, and the keeper-portrait extraction sheet — all in flight at
 harvest time. They enrol on landing through `template_enrol`; nothing
 about their content is invented here.
 
+## Cookbook surface (0.4.0)
+
+The cookbook fold (Owner ruling 2026-12-01) brings the wannier-style
+cookbook surface home into boudoir instead of a separate server:
+
+- **cookbook** — the cookbook structure (`cookbook-template/1`: step
+  schema, link kinds, the ache non-bypass law, and the execution law,
+  stated verbatim), declarative step plans (`cookbook/1`, an instance
+  kind against the enrolled structure), and the link records
+  (`link-record/1`) cookbooks pin by freeze. A cookbook is a
+  *declarative* plan: boudoir serves it and never executes it. A step
+  addressed to ache is a request record only — a step claiming to arm
+  ache, alter its ceiling, bypass `decide()`, or convert a refusal is
+  refused by name (`BDR-ACHE`).
+- **skill** — estate skill documents enrolled as catalogue citizens
+  (`skill-record/1`): title, trigger/scope summary, dependencies, and
+  the body, served as data. Inclusion in the catalogue does not by
+  itself promote a skill to trusted or installed status anywhere.
+
 Formats are specified in [FORMATS.md](FORMATS.md); the clothing
 family's own spec of record is the garment programme's FORMAT.md.
 
@@ -77,7 +101,7 @@ typed `-32022` error naming 2026-07-28 as the one supported version.
 
 ## Versioning
 
-Development register: **0.3.0** (two-register versioning — the
+Development register: **0.4.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 
 ## License

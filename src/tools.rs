@@ -1,7 +1,8 @@
-//! Tool dispatch: the five catalogue tools over the
-//! store. Pure argument checking lives here; all domain
-//! law lives in `catalogue.rs`, `garment.rs`, and
-//! `native.rs`.
+//! Tool dispatch: the ten tools over the store — the
+//! five catalogue tools, the cookbook pair, the skill
+//! pair, and the link catalogue. Pure argument checking
+//! lives here; all domain law lives in `catalogue.rs`,
+//! `garment.rs`, and `native.rs`.
 //!
 //! Failure taxonomy (fleet-wide): malformed arguments are
 //! params failures (`is_params`, surfaced as `-32602`);
@@ -202,6 +203,111 @@ fn template_enrol(store: &mut Store, args: &Map<String, Value>) -> ToolResult {
     }))
 }
 
+/// List the entries of one format — the per-kind list
+/// surface (cookbooks, skills) over the same store the
+/// catalogue tools read.
+fn list_by_format(store: &Store, format: &str) -> ToolResult {
+    let entries: Vec<Value> = store
+        .entries()
+        .iter()
+        .filter(|e| e.format == format)
+        .map(entry_summary)
+        .collect();
+    Ok(json!({"count": entries.len(), "entries": entries}))
+}
+
+/// Fetch one entry of an expected format, freeze-verified.
+/// An entry of any other format refuses by name
+/// (`BDR-FORMAT`): a cookbook id is not a skill id, and
+/// neither is a template id.
+fn get_by_format(store: &Store, args: &Map<String, Value>, format: &str, kind: &str) -> ToolResult {
+    let id = req_string(args, "id")?;
+    let entry = store.get_entry(&id).ok_or_else(|| {
+        Failure::domain("BDR-NOTFOUND", format!("no catalogue entry with id `{id}`"))
+    })?;
+    if entry.format != format {
+        return Err(Failure::domain(
+            "BDR-FORMAT",
+            format!(
+                "entry `{id}` is format `{}`, not `{format}` — it is not a {kind}",
+                entry.format
+            ),
+        ));
+    }
+    let (entry, document) = store.get_document(&id)?;
+    Ok(json!({
+        "id": entry.id,
+        "family": entry.family,
+        "format": entry.format,
+        "sha256": entry.sha256,
+        "content_label": entry.content_label,
+        "provenance": entry.provenance,
+        "document": document,
+    }))
+}
+
+fn cookbook_list(store: &Store, _args: &Map<String, Value>) -> ToolResult {
+    list_by_format(store, "cookbook/1")
+}
+
+fn cookbook_get(store: &Store, args: &Map<String, Value>) -> ToolResult {
+    // Served, never executed: the cookbook is a
+    // declarative plan returned as data. There is no
+    // run path in this server, by format law.
+    get_by_format(store, args, "cookbook/1", "cookbook")
+}
+
+fn skill_list(store: &Store, _args: &Map<String, Value>) -> ToolResult {
+    list_by_format(store, "skill-record/1")
+}
+
+fn skill_get(store: &Store, args: &Map<String, Value>) -> ToolResult {
+    get_by_format(store, args, "skill-record/1", "skill record")
+}
+
+/// The cross-server link map: every enrolled link
+/// record, freeze-verified, optionally filtered by
+/// kind. Descriptive only — a link grants no authority
+/// and performs no call.
+fn link_catalog(store: &Store, args: &Map<String, Value>) -> ToolResult {
+    let kind = match args.get("kind") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let k = v
+                .as_str()
+                .ok_or_else(|| Failure::params("argument `kind` must be a string".to_string()))?;
+            if !crate::native::LINK_KINDS.contains(&k) {
+                return Err(Failure::params(format!(
+                    "unknown link kind `{k}`; kinds are: {}",
+                    crate::native::LINK_KINDS.join(", ")
+                )));
+            }
+            Some(k.to_string())
+        }
+    };
+    let mut links: Vec<Value> = Vec::new();
+    for entry in store
+        .entries()
+        .iter()
+        .filter(|e| e.format == "link-record/1")
+    {
+        let (entry, document) = store.get_document(&entry.id)?;
+        if kind
+            .as_deref()
+            .is_some_and(|k| document.get("kind").and_then(Value::as_str) != Some(k))
+        {
+            continue;
+        }
+        links.push(json!({
+            "id": entry.id,
+            "sha256": entry.sha256,
+            "content_label": entry.content_label,
+            "document": document,
+        }));
+    }
+    Ok(json!({"count": links.len(), "links": links}))
+}
+
 /// Dispatch one tool call by name.
 pub fn dispatch(store: &mut Store, name: &str, arguments: &Value) -> ToolResult {
     let args = arguments
@@ -213,6 +319,11 @@ pub fn dispatch(store: &mut Store, name: &str, arguments: &Value) -> ToolResult 
         "template_validate" => template_validate(store, args),
         "template_resolve" => template_resolve(store, args),
         "template_enrol" => template_enrol(store, args),
+        "cookbook_list" => cookbook_list(store, args),
+        "cookbook_get" => cookbook_get(store, args),
+        "skill_list" => skill_list(store, args),
+        "skill_get" => skill_get(store, args),
+        "link_catalog" => link_catalog(store, args),
         other => Err(Failure::params(format!("unknown tool `{other}`"))),
     }
 }

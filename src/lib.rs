@@ -11,7 +11,10 @@
 //! manifest-grade provenance, and Bloch content labels —
 //! listed, fetched, validated, resolved, and enrolled
 //! under governance through a modern-era (2026-07-28)
-//! rmcp MCP surface.
+//! rmcp MCP surface. The cookbook fold (2026-12-01)
+//! extends the same catalogue with declarative
+//! cookbooks (served, never executed), estate skill
+//! records, and the cross-server link map.
 //!
 //! Bloch law is the founding constraint: boudoir is
 //! NTRanch-side. NSFW-pure content lives here and never
