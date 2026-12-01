@@ -1,0 +1,314 @@
+//! Boudoir's gate battery: the shipped catalogue's
+//! conformance, the harvest's ground-truth freeze pins,
+//! and the planted controls the verifier clause requires —
+//! an unprovenanced enrolment refused by name, a tampered
+//! freeze refused by name, twin-run byte-identical output,
+//! and a hand-computed resolve checked against the
+//! binding's arithmetic (not against another run of the
+//! same code).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use boudoir::canonical::to_canonical_json;
+use boudoir::catalogue::Store;
+use boudoir::tools::dispatch;
+
+fn shipped() -> Store {
+    Store::open(Path::new("catalogue")).expect("shipped catalogue opens")
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("boudoir-gates-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("copy dir");
+    for entry in fs::read_dir(from).expect("read dir") {
+        let entry = entry.expect("dir entry");
+        let src = entry.path();
+        let dst = to.join(entry.file_name());
+        if src.is_dir() {
+            copy_tree(&src, &dst);
+        } else {
+            fs::copy(&src, &dst).expect("copy file");
+        }
+    }
+}
+
+fn good_provenance() -> Value {
+    json!({
+        "source_workflow": "gate battery",
+        "record": "~/workspace/boudoir-build-20261201/RECORD.md",
+        "date": "2026-12-01"
+    })
+}
+
+fn call(store: &mut Store, tool: &str, args: Value) -> Result<Value, boudoir::tools::Failure> {
+    dispatch(store, tool, &args)
+}
+
+#[test]
+fn shipped_catalogue_conforms() {
+    let store = shipped();
+    let census = store.validate_all();
+    assert_eq!(census["ok"], json!(true), "census: {census}");
+    assert_eq!(census["checked"], json!(82));
+    assert_eq!(census["pending"], json!(3));
+}
+
+#[test]
+fn source_manifest_freeze_pins() {
+    // Ground truth from the source catalogues' own
+    // manifests (garment-templates programme), extracted
+    // at harvest: boudoir's freeze identity must equal
+    // the identity the artefacts already carry.
+    let store = shipped();
+    let (entry, _) = store.get_document("bikini-brief").expect("bikini-brief");
+    assert_eq!(
+        entry.sha256.as_deref(),
+        Some("cb4e5d77edebb2cf458e43eaaa2d1501439b58af838d325777b5a8369986e77b")
+    );
+    let (entry, _) = store
+        .get_document("lux-hair-bob-messy")
+        .expect("lux-hair-bob-messy");
+    assert_eq!(
+        entry.sha256.as_deref(),
+        Some("faedcce4b5a9c014accceb09472b81e85429a17efd2f144bcfbccef889ed8b0c")
+    );
+}
+
+#[test]
+fn twin_run_list_byte_identical() {
+    let mut store = shipped();
+    let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
+    let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
+    assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
+    assert_eq!(a["count"], json!(85));
+}
+
+#[test]
+fn planted_unprovenanced_enrol_refused() {
+    // CONTROL: an enrolment whose provenance argument is
+    // empty must be refused by name (BDR-PROVENANCE).
+    let dir = temp_dir("unprovenanced");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let document = json!({
+        "format": "expression-template/1",
+        "id": "gate-expression",
+        "version": 1,
+        "provenance": good_provenance(),
+        "panel": "Fac_",
+        "relations": [{
+            "key": "Fac_X", "kind": "linear",
+            "terms": [{"key": "Aa", "coefficient": 0.5}],
+            "detail": "d", "evidence": "e", "flags": []
+        }]
+    });
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({"document": document, "content_label": "nsfw", "provenance": {}}),
+    )
+    .expect_err("unprovenanced enrolment must be refused");
+    assert_eq!(err.code, "BDR-PROVENANCE", "got: {}", err.message);
+
+    // And the document-level half of the law: a document
+    // carrying no provenance of its own is refused too,
+    // even with a good enrolment argument.
+    let mut document = document;
+    document
+        .as_object_mut()
+        .expect("object")
+        .remove("provenance");
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document,
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("document without provenance must be refused");
+    assert_eq!(err.code, "BDR-PROVENANCE", "got: {}", err.message);
+}
+
+#[test]
+fn planted_bad_freeze_refused() {
+    // CONTROL: tamper one enrolled document on disk; the
+    // read must refuse by name (BDR-FREEZE), never serve
+    // the tampered bytes.
+    let dir = temp_dir("badfreeze");
+    copy_tree(Path::new("catalogue"), &dir);
+    let target = dir.join("templates/bikini-brief.json");
+    let text = fs::read_to_string(&target).expect("read template");
+    let tampered = text.replacen("\"hip\":0.5", "\"hip\":0.6", 1);
+    assert_ne!(text, tampered, "the tamper must actually change the file");
+    fs::write(&target, tampered).expect("write tampered");
+    let store = Store::open(&dir).expect("store opens");
+    let err = store
+        .get_document("bikini-brief")
+        .expect_err("tampered freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+}
+
+#[test]
+fn pending_entry_refused_by_name() {
+    let store = shipped();
+    let err = store
+        .get_document("moondeep-interaction-standard")
+        .expect_err("pending entry must refuse");
+    assert_eq!(err.code, "BDR-PENDING", "got: {}", err.message);
+}
+
+#[test]
+fn resolve_hand_computed_and_twin_run() {
+    // Hand-computed from the template's own bindings:
+    // waistband circumference = hip x 1.0 - 0.015
+    //   = 0.90 - 0.015 = 0.885
+    // front_panel height = torso x rise(default 0.42)
+    //   = 0.60 x 0.42 = 0.252
+    let mut store = shipped();
+    let args = json!({
+        "id": "bikini-brief",
+        "body": {
+            "format": "body-parameters/1",
+            "id": "gate-body",
+            "quantities": {
+                "height": 1.65,
+                "circumference:bust": 0.88,
+                "circumference:underbust": 0.72,
+                "circumference:waist": 0.70,
+                "circumference:hip": 0.90,
+                "circumference:thigh": 0.55,
+                "circumference:calf": 0.36,
+                "length:torso": 0.60
+            }
+        }
+    });
+    let a = call(&mut store, "template_resolve", args.clone()).expect("resolve a");
+    let b = call(&mut store, "template_resolve", args).expect("resolve b");
+    assert_eq!(
+        to_canonical_json(&a),
+        to_canonical_json(&b),
+        "twin-run resolve"
+    );
+    assert_eq!(a["format"], json!("resolved-garment/1"));
+    let panels = a["panels"].as_array().expect("panels");
+    let waistband = panels
+        .iter()
+        .find(|p| p["name"] == json!("waistband"))
+        .expect("waistband panel");
+    let circ = waistband["circumference_m"]
+        .as_f64()
+        .expect("circumference_m");
+    assert!(
+        (circ - 0.885).abs() < 1e-12,
+        "waistband circumference {circ} != 0.885"
+    );
+    let front = panels
+        .iter()
+        .find(|p| p["name"] == json!("front_panel"))
+        .expect("front panel");
+    let height = front["height_m"].as_f64().expect("height_m");
+    assert!(
+        (height - 0.252).abs() < 1e-12,
+        "front height {height} != 0.252"
+    );
+}
+
+#[test]
+fn resolve_other_family_refused() {
+    let mut store = shipped();
+    let err = call(
+        &mut store,
+        "template_resolve",
+        json!({
+            "id": "fac-panel-algebra",
+            "body": {"format": "body-parameters/1", "id": "b", "quantities": {"height": 1.65}}
+        }),
+    )
+    .expect_err("non-clothing resolve must refuse");
+    assert_eq!(err.code, "BDR-RESOLVE-UNSUPPORTED", "got: {}", err.message);
+}
+
+#[test]
+fn enrol_happy_path_duplicate_and_pending_fulfilment() {
+    let dir = temp_dir("enrol");
+    copy_tree(Path::new("catalogue"), &dir);
+    let mut store = Store::open(&dir).expect("store opens");
+
+    let document = json!({
+        "format": "expression-template/1",
+        "id": "gate-expression",
+        "version": 1,
+        "provenance": good_provenance(),
+        "panel": "Fac_",
+        "relations": [{
+            "key": "Fac_X", "kind": "linear",
+            "terms": [{"key": "Aa", "coefficient": 0.5}],
+            "detail": "d", "evidence": "e", "flags": []
+        }]
+    });
+    let out = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document.clone(),
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect("enrol succeeds");
+    assert_eq!(out["status"], json!("enrolled"));
+    assert_eq!(out["fulfilled_pending"], json!(false));
+
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document,
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("duplicate enrolment must be refused");
+    assert_eq!(err.code, "BDR-DUPLICATE", "got: {}", err.message);
+
+    // The pending interaction slot is fulfilled by an
+    // enrolment of the same id and family.
+    let interaction = json!({
+        "format": "interaction-template/1",
+        "id": "moondeep-interaction-standard",
+        "version": 1,
+        "provenance": good_provenance(),
+        "entry_schema": {
+            "entry_fields": ["id"],
+            "template_block": ["geometry"],
+            "rating_fields": ["difficulty"]
+        },
+        "naming_ruling": "gate",
+        "source_law": "gate"
+    });
+    let out = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": interaction,
+            "content_label": "nsfw-pure",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect("pending fulfilment succeeds");
+    assert_eq!(out["fulfilled_pending"], json!(true));
+    let (_, doc) = store
+        .get_document("moondeep-interaction-standard")
+        .expect("fulfilled entry reads");
+    assert_eq!(doc["id"], json!("moondeep-interaction-standard"));
+}

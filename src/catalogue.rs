@@ -1,0 +1,458 @@
+//! The catalogue store: a `boudoir-catalogue/1` manifest
+//! plus one canonical-JSON file per enrolled template
+//! under `templates/`.
+//!
+//! Governance law, enforced here rather than in the tool
+//! layer:
+//!
+//! - Every enrolled document is freeze-verified against
+//!   the manifest on every read. A tampered document is a
+//!   refusal (`BDR-FREEZE`), never a warning.
+//! - Enrolment requires manifest-grade provenance and a
+//!   Bloch content label (`nsfw` | `nsfw-pure`); an
+//!   unprovenanced template is refused by name
+//!   (`BDR-PROVENANCE`).
+//! - A pending entry is a named slot for a source that
+//!   has not landed. It lists honestly, refuses by name
+//!   on read (`BDR-PENDING`), and is fulfilled — never
+//!   silently replaced — by an enrolment of the same id
+//!   and family.
+//! - Enrolment re-validates the whole catalogue after
+//!   writing and rolls back on any failure, so the store
+//!   is never left holding a state its own census rejects.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::canonical::{sha256_hex, to_canonical_json};
+use crate::error::{BdrError, BdrResult};
+use crate::garment;
+use crate::native;
+
+pub const MANIFEST_FORMAT: &str = "boudoir-catalogue/1";
+pub const FAMILIES: [&str; 5] = [
+    "clothing",
+    "expression",
+    "character-spec",
+    "interaction",
+    "evidence",
+];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub id: String,
+    pub family: String,
+    pub format: String,
+    pub path: Option<String>,
+    pub sha256: Option<String>,
+    pub content_label: String,
+    pub status: String,
+    pub provenance: Value,
+    pub pending_source: Option<String>,
+}
+
+impl Entry {
+    pub fn to_value(&self) -> Value {
+        json!({
+            "id": self.id,
+            "family": self.family,
+            "format": self.format,
+            "path": self.path,
+            "sha256": self.sha256,
+            "content_label": self.content_label,
+            "status": self.status,
+            "provenance": self.provenance,
+            "pending_source": self.pending_source,
+        })
+    }
+
+    fn from_value(value: &Value) -> BdrResult<Entry> {
+        let obj = value
+            .as_object()
+            .ok_or_else(|| BdrError::manifest("catalogue entry must be an object".to_string()))?;
+        native::exact_fields(
+            obj,
+            &[
+                "id",
+                "family",
+                "format",
+                "path",
+                "sha256",
+                "content_label",
+                "status",
+                "provenance",
+                "pending_source",
+            ],
+            "catalogue entry",
+        )
+        .map_err(|e| BdrError::manifest(e.message))?;
+        let text = |field: &str| -> BdrResult<String> {
+            obj.get(field)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| {
+                    BdrError::manifest(format!("catalogue entry: `{field}` must be a string"))
+                })
+        };
+        let opt_text = |field: &str| -> BdrResult<Option<String>> {
+            match obj.get(field) {
+                Some(Value::Null) => Ok(None),
+                Some(v) => v.as_str().map(|s| Some(s.to_string())).ok_or_else(|| {
+                    BdrError::manifest(format!(
+                        "catalogue entry: `{field}` must be a string or null"
+                    ))
+                }),
+                None => Ok(None),
+            }
+        };
+        let entry = Entry {
+            id: text("id")?,
+            family: text("family")?,
+            format: text("format")?,
+            path: opt_text("path")?,
+            sha256: opt_text("sha256")?,
+            content_label: text("content_label")?,
+            status: text("status")?,
+            provenance: obj.get("provenance").cloned().unwrap_or(Value::Null),
+            pending_source: opt_text("pending_source")?,
+        };
+        if !FAMILIES.contains(&entry.family.as_str()) {
+            return Err(BdrError::manifest(format!(
+                "catalogue entry `{}`: unknown family `{}`",
+                entry.id, entry.family
+            )));
+        }
+        match entry.status.as_str() {
+            "enrolled" => {
+                if entry.path.is_none() || entry.sha256.is_none() {
+                    return Err(BdrError::manifest(format!(
+                        "catalogue entry `{}`: enrolled entries carry path + sha256",
+                        entry.id
+                    )));
+                }
+            }
+            "pending" => {
+                if entry.pending_source.is_none() {
+                    return Err(BdrError::manifest(format!(
+                        "catalogue entry `{}`: pending entries name their source",
+                        entry.id
+                    )));
+                }
+            }
+            other => {
+                return Err(BdrError::manifest(format!(
+                    "catalogue entry `{}`: unknown status `{other}`",
+                    entry.id
+                )));
+            }
+        }
+        Ok(entry)
+    }
+}
+
+pub struct Store {
+    root: PathBuf,
+    entries: Vec<Entry>,
+}
+
+pub struct EnrolOutcome {
+    pub id: String,
+    pub family: String,
+    pub format: String,
+    pub freeze_sha256: String,
+    pub fulfilled_pending: bool,
+}
+
+/// Validate a document under its family's law; returns
+/// (id, format, family). Clothing goes through the
+/// garment reader (its `GTM-*` codes preserved), the
+/// native families through `native.rs`.
+pub fn validate_family_document(document: &Value) -> BdrResult<(String, String, String)> {
+    let format = document
+        .get("format")
+        .and_then(Value::as_str)
+        .ok_or_else(|| BdrError::field("document: `format` must be a string".to_string()))?
+        .to_string();
+    let family = native::family_of(&format)
+        .ok_or_else(|| BdrError::format(format!("document: unknown format `{format}`")))?;
+    match family {
+        "clothing" => {
+            let template = garment::Template::from_value(document)
+                .map_err(|e| BdrError::new(e.code, e.message))?;
+            Ok((template.id().to_string(), format, family.to_string()))
+        }
+        _ => {
+            let doc = native::validate_document(document)?;
+            Ok((doc.id, format, family.to_string()))
+        }
+    }
+}
+
+impl Store {
+    /// Open the catalogue at `root`. A missing directory is
+    /// created with an empty manifest; an existing
+    /// directory without a readable manifest is a refusal
+    /// (never silently reinitialized over someone's data).
+    pub fn open(root: &Path) -> BdrResult<Store> {
+        let manifest_path = root.join("catalogue.json");
+        if !root.exists()
+            || (!manifest_path.exists()
+                && std::fs::read_dir(root).is_ok_and(|mut d| d.next().is_none()))
+        {
+            // Fresh catalogue: the directory is absent, or
+            // present but empty. An existing directory with
+            // content but no manifest falls through to the
+            // refusal below — never initialize over data.
+            std::fs::create_dir_all(root.join("templates")).map_err(|e| {
+                BdrError::io(format!(
+                    "cannot create catalogue at {}: {e}",
+                    root.display()
+                ))
+            })?;
+            let store = Store {
+                root: root.to_path_buf(),
+                entries: Vec::new(),
+            };
+            store.write_manifest()?;
+            return Ok(store);
+        }
+        let text = std::fs::read_to_string(&manifest_path).map_err(|e| {
+            BdrError::manifest(format!(
+                "catalogue at {} has no readable catalogue.json: {e}",
+                root.display()
+            ))
+        })?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|e| BdrError::manifest(format!("catalogue.json is not valid JSON: {e}")))?;
+        let obj = value
+            .as_object()
+            .ok_or_else(|| BdrError::manifest("catalogue.json must be an object".to_string()))?;
+        native::exact_fields(obj, &["format", "version", "entries"], "catalogue manifest")
+            .map_err(|e| BdrError::manifest(e.message))?;
+        if obj.get("format").and_then(Value::as_str) != Some(MANIFEST_FORMAT) {
+            return Err(BdrError::manifest(format!(
+                "catalogue.json: format must be `{MANIFEST_FORMAT}`"
+            )));
+        }
+        let raw_entries = obj
+            .get("entries")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                BdrError::manifest("catalogue.json: `entries` must be an array".to_string())
+            })?;
+        let mut entries = Vec::new();
+        for raw in raw_entries {
+            entries.push(Entry::from_value(raw)?);
+        }
+        Ok(Store {
+            root: root.to_path_buf(),
+            entries,
+        })
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn get_entry(&self, id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+
+    fn manifest_value(&self) -> Value {
+        let entries: Vec<Value> = self.entries.iter().map(Entry::to_value).collect();
+        json!({"format": MANIFEST_FORMAT, "version": 1, "entries": entries})
+    }
+
+    fn write_manifest(&self) -> BdrResult<()> {
+        let mut bytes = to_canonical_json(&self.manifest_value());
+        bytes.push('\n');
+        let tmp = self.root.join("catalogue.json.tmp");
+        std::fs::write(&tmp, bytes.as_bytes())
+            .map_err(|e| BdrError::io(format!("cannot write manifest: {e}")))?;
+        std::fs::rename(&tmp, self.root.join("catalogue.json"))
+            .map_err(|e| BdrError::io(format!("cannot replace manifest: {e}")))?;
+        Ok(())
+    }
+
+    /// Fetch an enrolled document, freeze-verified against
+    /// the manifest. Pending entries refuse by name.
+    pub fn get_document(&self, id: &str) -> BdrResult<(Entry, Value)> {
+        let entry = self
+            .get_entry(id)
+            .ok_or_else(|| BdrError::not_found(format!("no catalogue entry with id `{id}`")))?;
+        if entry.status == "pending" {
+            return Err(BdrError::pending(format!(
+                "entry `{id}` is a pending enrolment; its source has not landed: {}",
+                entry.pending_source.as_deref().unwrap_or("(unnamed)")
+            )));
+        }
+        let path = self.root.join(entry.path.as_deref().unwrap_or_default());
+        let text = std::fs::read_to_string(&path).map_err(|e| {
+            BdrError::io(format!("entry `{id}`: cannot read {}: {e}", path.display()))
+        })?;
+        // Exact parse (see canonical::parse_exact): freeze
+        // identity is computed over the true values, and
+        // serde_json's float parser is one ulp off on some
+        // 17-digit inputs.
+        let document: Value = crate::canonical::parse_exact(&text).map_err(|e| {
+            BdrError::freeze(format!(
+                "entry `{id}`: stored document is not valid JSON: {e}"
+            ))
+        })?;
+        let actual = sha256_hex(to_canonical_json(&document).as_bytes());
+        let expected = entry.sha256.as_deref().unwrap_or_default();
+        if actual != expected {
+            return Err(BdrError::freeze(format!(
+                "entry `{id}`: freeze mismatch — manifest records {expected}, document computes {actual}"
+            )));
+        }
+        Ok((entry.clone(), document))
+    }
+
+    /// The conformance census: every enrolled entry is
+    /// read, freeze-verified, and validated under its
+    /// family's law. Returns the report as a JSON value.
+    pub fn validate_all(&self) -> Value {
+        let mut failures: Vec<Value> = Vec::new();
+        let mut checked = 0usize;
+        let mut pending = 0usize;
+        for entry in &self.entries {
+            if entry.status == "pending" {
+                pending += 1;
+                continue;
+            }
+            checked += 1;
+            match self.get_document(&entry.id) {
+                Ok((_, document)) => {
+                    if let Err(e) = validate_family_document(&document) {
+                        failures
+                            .push(json!({"id": entry.id, "code": e.code, "message": e.message}));
+                    }
+                }
+                Err(e) => {
+                    failures.push(json!({"id": entry.id, "code": e.code, "message": e.message}));
+                }
+            }
+        }
+        json!({
+            "checked": checked,
+            "pending": pending,
+            "ok": failures.is_empty(),
+            "failures": failures,
+        })
+    }
+
+    /// Governed enrolment. See the module docs for the law.
+    pub fn enrol(
+        &mut self,
+        document: &Value,
+        content_label: &str,
+        provenance: &Value,
+    ) -> BdrResult<EnrolOutcome> {
+        if !["nsfw", "nsfw-pure"].contains(&content_label) {
+            return Err(BdrError::label(format!(
+                "content_label must be `nsfw` or `nsfw-pure`, got `{content_label}`"
+            )));
+        }
+        native::read_provenance(provenance, "enrolment")?;
+        let (id, format, family) = validate_family_document(document)?;
+        let freeze = sha256_hex(to_canonical_json(document).as_bytes());
+
+        let mut fulfilled_pending = false;
+        if let Some(existing) = self.get_entry(&id) {
+            match existing.status.as_str() {
+                "enrolled" => {
+                    return Err(BdrError::duplicate(format!(
+                        "an enrolled entry with id `{id}` already exists"
+                    )));
+                }
+                "pending" => {
+                    if existing.family != family {
+                        return Err(BdrError::duplicate(format!(
+                            "pending slot `{id}` is for family `{}`, not `{family}`",
+                            existing.family
+                        )));
+                    }
+                    fulfilled_pending = true;
+                }
+                _ => unreachable!("status checked at manifest read"),
+            }
+        }
+
+        // Snapshot for rollback: manifest bytes, entries,
+        // and any pre-existing document file.
+        let manifest_path = self.root.join("catalogue.json");
+        let manifest_before = std::fs::read(&manifest_path).ok();
+        let entries_before = self.entries.clone();
+        let rel_path = format!("templates/{id}.json");
+        let file_path = self.root.join(&rel_path);
+        let file_before = std::fs::read(&file_path).ok();
+
+        let rollback = |store: &mut Store| {
+            store.entries = entries_before.clone();
+            if let Some(bytes) = &manifest_before {
+                let _ = std::fs::write(&manifest_path, bytes);
+            }
+            match &file_before {
+                Some(bytes) => {
+                    let _ = std::fs::write(&file_path, bytes);
+                }
+                None => {
+                    let _ = std::fs::remove_file(&file_path);
+                }
+            }
+        };
+
+        let mut bytes = to_canonical_json(document);
+        bytes.push('\n');
+        std::fs::create_dir_all(self.root.join("templates"))
+            .and_then(|()| std::fs::write(&file_path, bytes.as_bytes()))
+            .map_err(|e| BdrError::io(format!("cannot write template file: {e}")))?;
+        let new_entry = Entry {
+            id: id.clone(),
+            family: family.clone(),
+            format: format.clone(),
+            path: Some(rel_path),
+            sha256: Some(freeze.clone()),
+            content_label: content_label.to_string(),
+            status: "enrolled".to_string(),
+            provenance: provenance.clone(),
+            pending_source: None,
+        };
+        if fulfilled_pending {
+            let slot = self
+                .entries
+                .iter_mut()
+                .find(|e| e.id == id)
+                .expect("pending slot present");
+            *slot = new_entry;
+        } else {
+            self.entries.push(new_entry);
+            self.entries.sort_by(|a, b| a.id.cmp(&b.id));
+        }
+        if let Err(e) = self.write_manifest() {
+            rollback(self);
+            return Err(e);
+        }
+        let census = self.validate_all();
+        if census["ok"] != Value::Bool(true) {
+            let first = census["failures"]
+                .as_array()
+                .and_then(|f| f.first())
+                .cloned()
+                .unwrap_or(Value::Null);
+            rollback(self);
+            return Err(BdrError::manifest(format!(
+                "post-enrolment census failed; enrolment rolled back: {first}"
+            )));
+        }
+        Ok(EnrolOutcome {
+            id,
+            family,
+            format,
+            freeze_sha256: freeze,
+            fulfilled_pending,
+        })
+    }
+}
