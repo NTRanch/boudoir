@@ -124,6 +124,8 @@ use crate::error::{BdrError, BdrResult};
 pub fn family_of(format: &str) -> Option<&'static str> {
     match format {
         "garment-template/1" | "hair-template/1" => Some("clothing"),
+        "garment-draft/1" | "garment-anchors/1" | "garment-fit-report/1"
+        | "draft-constants/1" => Some("clothing-build"),
         "expression-template/1" | "expression-adaptation/1" => Some("expression"),
         "character-spec-template/1" => Some("character-spec"),
         "interaction-template/1" | "interaction-entry/1" | "interaction-scene-template/1" => {

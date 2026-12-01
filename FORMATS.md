@@ -36,6 +36,25 @@ pure, deterministic, fail-closed with `GTM-*` refusals, emitting
 is ported from torogao-garment (NTRanch-side) so the enrolled
 catalogue's own law executes here.
 
+## Clothing-build family — `garment-draft/1`, `garment-anchors/1`, `garment-fit-report/1`, `draft-constants/1`
+
+The G-W1 clothing foundry's document formats (design of record:
+`~/workspace/clothing-foundry-design-20261201/DESIGN.md` §5; enrolment
+record: `~/workspace/fleet-buildout-20261201/GARMENTS-RECORD.md`).
+The formats' executing law is the builder itself
+(`torogao-garment-build` / `lumen-garment-build` — two implementations
+pinned by cross-implementation hash agreement, gate T-G6); boudoir's
+reader (`src/buildfmt.rs`) is the registry law: field-strict at the
+top level, version pinned at 1, and identity by each format's own
+rule — `garment-draft/1` and `garment-anchors/1` carry `id`;
+`garment-fit-report/1` is identified by the resolved document it
+reports on (`<resolved id>-fit-report`); `draft-constants/1` is a
+singleton (`draft-constants`). Enrolled exemplars are the foundry's
+F1 fixture outputs (draft + fit report), the Lux tranche anchors,
+and the builder's constants document, frozen verbatim — their
+manifest freezes are the builder's own freezes. Built garment GLBs
+do **not** enrol (artefacts, not templates).
+
 ## `expression-template/1`
 
 `{format, id, version, provenance, panel, relations[]}`. Each

@@ -58,8 +58,9 @@ use crate::garment;
 use crate::native;
 
 pub const MANIFEST_FORMAT: &str = "boudoir-catalogue/1";
-pub const FAMILIES: [&str; 8] = [
+pub const FAMILIES: [&str; 9] = [
     "clothing",
+    "clothing-build",
     "expression",
     "character-spec",
     "interaction",
@@ -207,6 +208,10 @@ pub fn validate_family_document(document: &Value) -> BdrResult<(String, String, 
     let family = native::family_of(&format)
         .ok_or_else(|| BdrError::format(format!("document: unknown format `{format}`")))?;
     match family {
+        "clothing-build" => {
+            let id = crate::buildfmt::validate(document)?;
+            Ok((id, format, family.to_string()))
+        }
         "clothing" => {
             let template = garment::Template::from_value(document)
                 .map_err(|e| BdrError::new(e.code, e.message))?;
