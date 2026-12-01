@@ -162,3 +162,72 @@ The in-document `provenance` is the standard's own dialect
 (`{origin_lane, content_label, authored, sources}`), validated by
 this same subset law; manifest-grade provenance rides the
 enrolment argument, as the clothing family's does.
+
+## Drama family (Owner ruling 2026-12-01)
+
+The drama family carries the estate's drama format —
+`hypnosis2-drama-format/1`, the DramaForge format
+frozen at the hypnosis2 programme's T4 spec freeze.
+Boudoir refused this enrolment at V1 (`BDR-FORMAT`:
+the family did not exist) and V2 deliberately added
+no families; this section is the ruling that adds it.
+
+### `drama-template/1` (structure)
+
+The format-definition structure:
+`{format, id, version, provenance, format_id,
+schema, source_law}`. `schema` is the frozen format
+schema verbatim (the DramaForge schema document,
+generated from the format's own code so code and
+document cannot drift); `format_id` names the
+template format it defines; `source_law` carries
+the family's provenance and evidence law in
+substance (the T4 freeze, the command table's
+INFERRED evidence class, the original/estate state
+distinction).
+
+The structure's own law is T4-shaped. Its command
+set must not carry id **100** — in the original,
+100 is the text-segment player, and the estate set
+does not reuse it (the estate WAIT is 700); a
+structure carrying 100 refuses by name. Its command
+record must carry the four bool slots `b0`–`b3`
+(the T4 restoration), and its text-line shape the
+five language fields plus `mRating` / `mExpression`.
+
+### `hypnosis2-drama-format/1` (template)
+
+The DramaForge enrolment document, an artefact
+frozen by the hypnosis2 programme:
+`{format, id, version, provenance, schema,
+episode}` — the embedded schema plus the template
+episode (script / text / choice script / choice
+text files). Its freeze of record is the T4 freeze
+(FREEZE-T4.md); the enrolled document is that
+artefact byte-for-byte, never reshaped to fit.
+
+**Base law (this kind only):** the document names
+its base by content, not by a `base_template`
+reference — the schema it embeds. Enrolment
+resolves the enrolled `drama-template/1` structure
+whose `format_id` the document's format names: no
+enrolled structure refuses by name (`BDR-NOTFOUND`),
+a pending structure refuses by name (`BDR-PENDING`),
+and an embedded schema that does not freeze
+identically to the structure's schema refuses
+(`BDR-FREEZE`, both hashes named). The episode is
+then validated against that schema's field law:
+every file one of the schema's shapes, field-strict
+at every level (a `b4` slot refuses by name; the
+restored `b3` is carried); every `commandId` a
+member of the estate command set — the retired
+pre-T4 shape, an authored `commandId: 100`, refuses
+by name under the non-reuse law; OPTION headers
+only inside choice files, CHOICE never inside one.
+The full DramaForge validator laws (binding-key
+resolution across an episode set, the termination
+walk) remain the format's own tooling; boudoir's
+law is the enrolment law above. As everywhere in
+this catalogue, the conformance census re-runs the
+relational law, so a structure that moves under its
+templates fails the census.

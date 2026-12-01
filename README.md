@@ -44,6 +44,13 @@ qompassai.
   classes over 88 classified values, with the source table pinned by
   hash.
 
+- **drama** — the hypnosis2 drama format: its definition structure
+  (the T4-frozen DramaForge schema, the non-reuse law on the retired
+  command id 100, the four bool slots b0–b3) and the frozen episode
+  template the structure admits, enrolled by Owner ruling 2026-12-01
+  after the V1 refusal. The template names its base by the schema it
+  embeds; boudoir checks the freeze and the episode's field law.
+
 Three **pending enrolments** are named in the catalogue with their
 exact sources — the MoonDeep interaction standard, the cups evidence
 ladder, and the keeper-portrait extraction sheet — all in flight at
@@ -70,7 +77,7 @@ typed `-32022` error naming 2026-07-28 as the one supported version.
 
 ## Versioning
 
-Development register: **0.2.0** (two-register versioning — the
+Development register: **0.3.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 
 ## License

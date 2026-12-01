@@ -98,7 +98,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(149));
+    assert_eq!(census["checked"], json!(151));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -129,7 +129,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(149));
+    assert_eq!(a["count"], json!(151));
 }
 
 #[test]
@@ -538,4 +538,151 @@ fn instance_enrol_twin_run_deterministic() {
             "twin-run bytes differ for {rel}"
         );
     }
+}
+
+#[test]
+fn drama_enrolments_present_and_valid() {
+    // The drama family (Owner ruling 2026-12-01): the
+    // format-definition structure and the frozen
+    // DramaForge template enrol, and the template's
+    // freeze is the T4 freeze of record (FREEZE-T4.md)
+    // — ground truth from the hypnosis2 programme, not
+    // from this code.
+    let mut store = shipped();
+    for id in [
+        "hypnosis2-drama-structure",
+        "hypnosis2-drama-episode-template",
+    ] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+        assert_eq!(out["family"], json!("drama"), "{id}");
+    }
+    let (entry, _) = store
+        .get_document("hypnosis2-drama-episode-template")
+        .expect("drama template reads");
+    assert_eq!(
+        entry.sha256.as_deref(),
+        Some("b82cbc6f4b8781bcbb09e24f43c944f95d224e0343745cf6f21c5714a5548428")
+    );
+}
+
+#[test]
+fn drama_template_without_structure_refused() {
+    // CONTROL: a drama template enrols only against an
+    // already-enrolled structure — against an empty
+    // catalogue it refuses by name (BDR-NOTFOUND).
+    let dir = temp_dir("drama-no-structure");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let document = shipped_doc("hypnosis2-drama-episode-template");
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document,
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("drama template without a structure must be refused");
+    assert_eq!(err.code, "BDR-NOTFOUND", "got: {}", err.message);
+    assert!(
+        err.message.contains("hypnosis2-drama-format/1"),
+        "refusal names the format: {}",
+        err.message
+    );
+}
+
+#[test]
+fn drama_template_schema_tamper_refused() {
+    // CONTROL: the template names its base by content —
+    // tamper one law string inside the embedded schema
+    // and enrolment refuses (BDR-FREEZE), naming the
+    // enrolled structure and both schema hashes.
+    let mut document = shipped_doc("hypnosis2-drama-episode-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-drama-schema-tamper"));
+    obj["schema"]["commandSet"][0]["law"] = json!("tampered law text");
+    let (_dir, out) = enrol_into_scratch("drama-schema-tamper", document, "nsfw");
+    let err = out.expect_err("tampered schema must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+    assert!(
+        err.message.contains("hypnosis2-drama-structure"),
+        "refusal names the structure: {}",
+        err.message
+    );
+}
+
+#[test]
+fn drama_retired_command_100_refused() {
+    // CONTROL: the retired pre-T4 shape — commandId
+    // 100 where the estate WAIT used to sit — refuses
+    // by name. In the original, 100 is the text-segment
+    // player; the estate set does not reuse it.
+    let mut document = shipped_doc("hypnosis2-drama-episode-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-drama-retired-100"));
+    obj["episode"]["template_episode.json"]["commands"][1]["commandId"] = json!(100);
+    let (_dir, out) = enrol_into_scratch("drama-retired-100", document, "nsfw");
+    let err = out.expect_err("retired commandId 100 must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("100"),
+        "refusal names the id: {}",
+        err.message
+    );
+}
+
+#[test]
+fn drama_b3_slot_carried_and_b4_refused() {
+    // CONTROL (the T4 shape): a command carrying the
+    // restored fourth bool slot `b3` validates and
+    // enrols; a command carrying `b4` — a slot the
+    // record does not have — refuses by name.
+    let mut document = shipped_doc("hypnosis2-drama-episode-template");
+    document
+        .as_object_mut()
+        .expect("object")
+        .insert("id".into(), json!("gate-drama-b3"));
+    document["episode"]["template_episode.json"]["commands"][1]["b3"] = json!(true);
+    let (_dir, out) = enrol_into_scratch("drama-b3", document, "nsfw");
+    let enrolled = out.expect("b3-carrying template enrols");
+    assert_eq!(enrolled["status"], json!("enrolled"));
+
+    let mut document = shipped_doc("hypnosis2-drama-episode-template");
+    document
+        .as_object_mut()
+        .expect("object")
+        .insert("id".into(), json!("gate-drama-b4"));
+    document["episode"]["template_episode.json"]["commands"][1]["b4"] = json!(true);
+    let (_dir, out) = enrol_into_scratch("drama-b4", document, "nsfw");
+    let err = out.expect_err("b4 must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("b4"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn drama_structure_with_retired_id_refused() {
+    // CONTROL: the non-reuse law binds the structure
+    // itself — a drama structure whose command set
+    // carries id 100 refuses intrinsically, by name.
+    let mut document = shipped_doc("hypnosis2-drama-structure");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-drama-structure-100"));
+    obj["schema"]["commandSet"]
+        .as_array_mut()
+        .expect("commandSet array")
+        .push(json!({"id": 100, "name": "WAIT", "law": "the retired pre-T4 shape"}));
+    let (_dir, out) = enrol_into_scratch("drama-structure-100", document, "nsfw");
+    let err = out.expect_err("structure carrying id 100 must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("100"),
+        "refusal names the id: {}",
+        err.message
+    );
 }

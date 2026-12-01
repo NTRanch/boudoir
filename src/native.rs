@@ -38,6 +38,30 @@
 //!   `freeze_hash` field that is omitted from the
 //!   hashed form — the standard's own discipline.
 //!
+//! The drama family (Owner ruling 2026-12-01) adds a
+//! structure kind and its template kind:
+//!
+//! - `drama-template/1` — the format-definition
+//!   structure for a drama format: it carries the
+//!   frozen schema of `hypnosis2-drama-format/1`
+//!   verbatim (the T4 spec freeze is its source of
+//!   record) and the family's source law. The
+//!   structure's own law is T4-shaped: its command
+//!   set must not carry the retired id 100 (the
+//!   original's text-segment player; the estate set
+//!   does not reuse it) and its command record must
+//!   carry the four bool slots b0–b3.
+//! - `hypnosis2-drama-format/1` — the DramaForge
+//!   enrolment document (schema + template episode),
+//!   an artefact frozen by the hypnosis2 programme
+//!   (freeze of record in FREEZE-T4.md). It names its
+//!   base by content, not by reference: the embedded
+//!   `schema` block must freeze identically to the
+//!   enrolled structure's schema, and the episode is
+//!   validated against that schema's field law — the
+//!   artefact's own dialect, as the scene kind's
+//!   freeze is its own.
+//!
 //! Instance law is two-pass. The intrinsic pass (this
 //! module) checks the document's own shape. The
 //! relational pass (`validate_instance_against_base`,
@@ -74,9 +98,19 @@ pub fn family_of(format: &str) -> Option<&'static str> {
             Some("interaction")
         }
         "evidence-template/1" => Some("evidence"),
+        "drama-template/1" | "hypnosis2-drama-format/1" => Some("drama"),
         _ => None,
     }
 }
+
+/// The drama family's structure kind: the
+/// format-definition document a drama template
+/// enrols against.
+pub const DRAMA_STRUCTURE_FORMAT: &str = "drama-template/1";
+
+/// The drama family's template kind: the DramaForge
+/// enrolment document for `hypnosis2-drama-format/1`.
+pub const DRAMA_TEMPLATE_FORMAT: &str = "hypnosis2-drama-format/1";
 
 /// The V2 instance kinds: documents whose law is
 /// relational — each names a base structure in a
@@ -85,7 +119,10 @@ pub fn family_of(format: &str) -> Option<&'static str> {
 pub fn is_instance_format(format: &str) -> bool {
     matches!(
         format,
-        "expression-adaptation/1" | "interaction-entry/1" | "interaction-scene-template/1"
+        "expression-adaptation/1"
+            | "interaction-entry/1"
+            | "interaction-scene-template/1"
+            | "hypnosis2-drama-format/1"
     )
 }
 
@@ -749,6 +786,503 @@ fn validate_interaction_scene(document: &Value) -> BdrResult<()> {
     Ok(())
 }
 
+/// One declared field of a drama schema shape: its
+/// JSON name, its declared type, and whether the
+/// shape requires it.
+struct DramaField {
+    name: String,
+    ty: String,
+    required: bool,
+}
+
+/// Read one shape's field declarations out of a drama
+/// schema document (the structure of record carries
+/// the schema verbatim; the law below is generic over
+/// it, as the interaction kinds' law is generic over
+/// the enrolled entry structure).
+fn drama_fields(schema: &Map<String, Value>, shape: &str, ctx: &str) -> BdrResult<Vec<DramaField>> {
+    let shapes = schema
+        .get("shapes")
+        .and_then(Value::as_object)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: schema missing `shapes` object")))?;
+    let shape_obj = shapes
+        .get(shape)
+        .and_then(Value::as_object)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: schema missing shape `{shape}`")))?;
+    let fields = shape_obj
+        .get("fields")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            BdrError::field(format!("{ctx}: schema shape `{shape}` missing `fields`"))
+        })?;
+    let mut out = Vec::new();
+    for (i, field) in fields.iter().enumerate() {
+        let fctx = format!("{ctx}: schema shape `{shape}` fields[{i}]");
+        let field = field
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{fctx} must be an object")))?;
+        let name = field
+            .get("json")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| BdrError::field(format!("{fctx}: `json` must be a string")))?;
+        let ty = field
+            .get("type")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| BdrError::field(format!("{fctx}: `type` must be a string")))?;
+        let required = field
+            .get("required")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        out.push(DramaField {
+            name: name.to_string(),
+            ty: ty.to_string(),
+            required,
+        });
+    }
+    Ok(out)
+}
+
+/// The schema's estate command set: (id, name) pairs,
+/// ids unique. Carrying the retired id 100 is refused
+/// by name wherever a command set is read — it is the
+/// original's text-segment player, and the estate set
+/// does not reuse it (T4 freeze, non-reuse law).
+fn drama_command_set(schema: &Map<String, Value>, ctx: &str) -> BdrResult<Vec<(i64, String)>> {
+    let set = schema
+        .get("commandSet")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: schema missing `commandSet`")))?;
+    if set.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: schema `commandSet` must be non-empty"
+        )));
+    }
+    let mut out: Vec<(i64, String)> = Vec::new();
+    for (i, entry) in set.iter().enumerate() {
+        let ectx = format!("{ctx}: schema commandSet[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx} must be an object")))?;
+        let id = entry
+            .get("id")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| BdrError::field(format!("{ectx}: `id` must be an integer")))?;
+        let name = entry
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| BdrError::field(format!("{ectx}: `name` must be a string")))?;
+        entry
+            .get("law")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| BdrError::field(format!("{ectx}: `law` must be a string")))?;
+        if id == 100 {
+            return Err(BdrError::field(format!(
+                "{ectx}: commandSet carries id 100 — the original's text-segment player; the estate command set does not reuse it (estate WAIT is 700; T4 freeze, non-reuse law)"
+            )));
+        }
+        if out.iter().any(|(seen, _)| *seen == id) {
+            return Err(BdrError::field(format!(
+                "{ectx}: duplicate command id {id} in the schema commandSet"
+            )));
+        }
+        out.push((id, name.to_string()));
+    }
+    Ok(out)
+}
+
+/// The T4 shape law a drama structure's schema must
+/// itself satisfy before it can be a structure of
+/// record: it names the format the structure defines,
+/// its command record carries the four bool slots
+/// b0–b3, and its text-line shape carries the five
+/// language fields plus rating and expression.
+fn validate_drama_schema_of_record(schema: &Map<String, Value>, format_id: &str) -> BdrResult<()> {
+    let ctx = "drama-template";
+    let named = schema
+        .get("format")
+        .and_then(Value::as_str)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: schema missing `format`")))?;
+    if named != format_id {
+        return Err(BdrError::field(format!(
+            "{ctx}: schema names format `{named}`, structure declares `{format_id}`"
+        )));
+    }
+    drama_command_set(schema, ctx)?;
+    let command_fields = drama_fields(schema, "command", ctx)?;
+    if !command_fields.iter().any(|f| f.name == "commandId") {
+        return Err(BdrError::field(format!(
+            "{ctx}: schema command record carries no `commandId` field"
+        )));
+    }
+    for slot in ["b0", "b1", "b2", "b3"] {
+        let carried = command_fields
+            .iter()
+            .any(|f| f.name == slot && f.ty == "bool");
+        if !carried {
+            return Err(BdrError::field(format!(
+                "{ctx}: schema command record is missing bool slot `{slot}` — the T4 shape carries four bool slots, b0–b3"
+            )));
+        }
+    }
+    let line_fields = drama_fields(schema, "textLine", ctx)?;
+    for (name, ty) in [
+        ("mjp", "string"),
+        ("men", "string"),
+        ("mzhcn", "string"),
+        ("mzhtw", "string"),
+        ("mko", "string"),
+        ("mRating", "int"),
+        ("mExpression", "int"),
+    ] {
+        let carried = line_fields.iter().any(|f| f.name == name && f.ty == ty);
+        if !carried {
+            return Err(BdrError::field(format!(
+                "{ctx}: schema textLine shape is missing field `{name}` of type `{ty}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_drama_structure(document: &Value) -> BdrResult<()> {
+    let ctx = "drama-template";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "format_id",
+            "schema",
+            "source_law",
+        ],
+        ctx,
+    )?;
+    let format_id = req_str(obj, "format_id", ctx)?.to_string();
+    if format_id == DRAMA_STRUCTURE_FORMAT || family_of(&format_id) != Some("drama") {
+        return Err(BdrError::field(format!(
+            "{ctx}: `format_id` must name a drama template format, got `{format_id}`"
+        )));
+    }
+    req_str(obj, "source_law", ctx)?;
+    let schema = req_obj(obj, "schema", ctx)?;
+    validate_drama_schema_of_record(schema, &format_id)?;
+    Ok(())
+}
+
+fn validate_drama_template(document: &Value) -> BdrResult<()> {
+    let ctx = "hypnosis2-drama-format";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &["format", "id", "version", "provenance", "schema", "episode"],
+        ctx,
+    )?;
+    let format = obj
+        .get("format")
+        .and_then(Value::as_str)
+        .expect("envelope checked format");
+    let schema = req_obj(obj, "schema", ctx)?;
+    let named = schema
+        .get("format")
+        .and_then(Value::as_str)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: schema missing `format`")))?;
+    if named != format {
+        return Err(BdrError::field(format!(
+            "{ctx}: embedded schema names format `{named}`, document is `{format}`"
+        )));
+    }
+    let episode = req_obj(obj, "episode", ctx)?;
+    if episode.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `episode` must carry at least one episode file"
+        )));
+    }
+    for (name, file) in episode {
+        if !file.is_object() {
+            return Err(BdrError::field(format!(
+                "{ctx}.episode: file `{name}` must be an object"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// A scalar type check against a drama schema field's
+/// declared type. Composite types (`array<…>`,
+/// `map<…>`) return true here — the caller checks
+/// those structurally, by field name.
+fn drama_check_type(value: &Value, ty: &str, ctx: &str) -> BdrResult<()> {
+    let ok = match ty {
+        "int" => value.as_i64().is_some(),
+        "int>=0" => value.as_i64().is_some_and(|n| n >= 0),
+        "float" => value.is_number(),
+        "bool" => value.is_boolean(),
+        "string" => value.is_string(),
+        _ => true,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(BdrError::field(format!("{ctx}: must be of type `{ty}`")))
+    }
+}
+
+/// Check an object's fields against a schema shape:
+/// no undeclared field, every required field present,
+/// and each present scalar field of its declared
+/// type. `exact` additionally refuses a missing
+/// optional field (the text-line shape: all seven
+/// fields required, nothing else admitted).
+fn drama_check_fields(
+    obj: &Map<String, Value>,
+    fields: &[DramaField],
+    exact: bool,
+    ctx: &str,
+) -> BdrResult<()> {
+    for key in obj.keys() {
+        if !fields.iter().any(|f| &f.name == key) {
+            return Err(BdrError::field(format!(
+                "{ctx}: unknown field `{key}` (not in the enrolled drama structure's schema)"
+            )));
+        }
+    }
+    for field in fields {
+        match obj.get(&field.name) {
+            Some(value) => drama_check_type(value, &field.ty, &format!("{ctx}.{}", field.name))?,
+            None if field.required || exact => {
+                return Err(BdrError::field(format!(
+                    "{ctx}: missing field `{}`",
+                    field.name
+                )));
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// The drama relational pass: validate a template
+/// document against its enrolled structure. The
+/// document names its base by content — the schema it
+/// embeds must freeze identically to the structure's
+/// schema (`BDR-FREEZE`, both hashes named) — and its
+/// episode is then validated against that schema's
+/// field law: every file one of the schema's shapes,
+/// field-strict at every level; every commandId a
+/// member of the estate command set (the retired id
+/// 100 refuses by name); OPTION headers only inside
+/// choice files, CHOICE never inside one.
+pub fn validate_drama_against_structure(document: &Value, structure: &Value) -> BdrResult<()> {
+    let ctx = "hypnosis2-drama-format";
+    let id = document
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let structure_id = structure
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let doc_schema = document
+        .get("schema")
+        .expect("intrinsic pass checked schema");
+    let base_schema = structure.get("schema").expect("structure checked schema");
+    let doc_freeze = freeze_of(doc_schema);
+    let base_freeze = freeze_of(base_schema);
+    if doc_freeze != base_freeze {
+        return Err(BdrError::freeze(format!(
+            "drama template `{id}`: schema freeze mismatch — the document's schema computes {doc_freeze}, enrolled structure `{structure_id}` carries {base_freeze}"
+        )));
+    }
+    let schema = base_schema
+        .as_object()
+        .expect("structure checked schema object");
+    let command_fields = drama_fields(schema, "command", ctx)?;
+    let command_set = drama_command_set(schema, ctx)?;
+    let script_fields = drama_fields(schema, "script", ctx)?;
+    let bindings_fields = drama_fields(schema, "bindings", ctx)?;
+    let textline_fields = drama_fields(schema, "textLine", ctx)?;
+    let stub_fields = drama_fields(schema, "timelineStub", ctx)?;
+    let beat_fields = drama_fields(schema, "timelineBeat", ctx)?;
+    let command_name = |cid: i64| -> Option<&str> {
+        command_set
+            .iter()
+            .find(|(seen, _)| *seen == cid)
+            .map(|(_, name)| name.as_str())
+    };
+
+    let episode = document
+        .get("episode")
+        .and_then(Value::as_object)
+        .expect("intrinsic pass checked episode");
+
+    // First pass: the choice files are the ones some
+    // script's choicePairs name.
+    let mut choice_files: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    for file in episode.values() {
+        if let Some(pairs) = file
+            .get("bindings")
+            .and_then(|b| b.get("choicePairs"))
+            .and_then(Value::as_object)
+        {
+            for target in pairs.values() {
+                if let Some(name) = target.as_str() {
+                    choice_files.insert(name);
+                }
+            }
+        }
+    }
+
+    for (file_name, file) in episode {
+        let fctx = format!("{ctx}.episode.`{file_name}`");
+        let file = file.as_object().expect("intrinsic pass checked object");
+        if file.contains_key("arr") {
+            // Text file: the one-field shape, then the
+            // seven-field line shape, exact.
+            let textfile_fields = drama_fields(schema, "textFile", ctx)?;
+            drama_check_fields(file, &textfile_fields, true, &fctx)?;
+            let lines = file
+                .get("arr")
+                .and_then(Value::as_array)
+                .ok_or_else(|| BdrError::field(format!("{fctx}: `arr` must be an array")))?;
+            for (i, line) in lines.iter().enumerate() {
+                let lctx = format!("{fctx}.arr[{i}]");
+                let line = line
+                    .as_object()
+                    .ok_or_else(|| BdrError::field(format!("{lctx}: must be an object")))?;
+                drama_check_fields(line, &textline_fields, true, &lctx)?;
+            }
+            continue;
+        }
+        // Script shape.
+        drama_check_fields(file, &script_fields, false, &fctx)?;
+        if let Some(bindings) = file.get("bindings") {
+            let bctx = format!("{fctx}.bindings");
+            let bindings = bindings
+                .as_object()
+                .ok_or_else(|| BdrError::field(format!("{bctx}: must be an object")))?;
+            drama_check_fields(bindings, &bindings_fields, false, &bctx)?;
+            for (key, value) in bindings {
+                let kctx = format!("{bctx}.{key}");
+                match key.as_str() {
+                    "timelinePairs" => {
+                        let pairs = value
+                            .as_object()
+                            .ok_or_else(|| BdrError::field(format!("{kctx}: must be an object")))?;
+                        for (stub_key, stub) in pairs {
+                            let sctx = format!("{kctx}.`{stub_key}`");
+                            let stub = stub.as_object().ok_or_else(|| {
+                                BdrError::field(format!("{sctx}: must be an object"))
+                            })?;
+                            drama_check_fields(stub, &stub_fields, false, &sctx)?;
+                            if let Some(beats) = stub.get("beats") {
+                                let beats = beats.as_array().ok_or_else(|| {
+                                    BdrError::field(format!("{sctx}.beats: must be an array"))
+                                })?;
+                                for (i, beat) in beats.iter().enumerate() {
+                                    let beat = beat.as_object().ok_or_else(|| {
+                                        BdrError::field(format!(
+                                            "{sctx}.beats[{i}]: must be an object"
+                                        ))
+                                    })?;
+                                    drama_check_fields(
+                                        beat,
+                                        &beat_fields,
+                                        false,
+                                        &format!("{sctx}.beats[{i}]"),
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                    "audioClipSePairs" | "choicePairs" => {
+                        let pairs = value
+                            .as_object()
+                            .ok_or_else(|| BdrError::field(format!("{kctx}: must be an object")))?;
+                        for (pair_key, target) in pairs {
+                            if !target.is_string() {
+                                return Err(BdrError::field(format!(
+                                    "{kctx}.`{pair_key}`: must be a string"
+                                )));
+                            }
+                        }
+                    }
+                    "cameraPairs" => {
+                        let pairs = value
+                            .as_array()
+                            .ok_or_else(|| BdrError::field(format!("{kctx}: must be an array")))?;
+                        for (i, target) in pairs.iter().enumerate() {
+                            if !target.is_string() {
+                                return Err(BdrError::field(format!(
+                                    "{kctx}[{i}]: must be a string"
+                                )));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let commands = file
+            .get("commands")
+            .and_then(Value::as_array)
+            .ok_or_else(|| BdrError::field(format!("{fctx}: `commands` must be an array")))?;
+        let mut has_option = false;
+        let mut has_choice = false;
+        for (i, command) in commands.iter().enumerate() {
+            let cctx = format!("{fctx}.commands[{i}]");
+            let command = command
+                .as_object()
+                .ok_or_else(|| BdrError::field(format!("{cctx}: must be an object")))?;
+            drama_check_fields(command, &command_fields, false, &cctx)?;
+            let cid = command
+                .get("commandId")
+                .and_then(Value::as_i64)
+                .expect("commandId required + int by the field law");
+            match command_name(cid) {
+                Some("OPTION") => has_option = true,
+                Some("CHOICE") => has_choice = true,
+                Some(_) => {}
+                None if cid == 100 => {
+                    return Err(BdrError::field(format!(
+                        "{cctx}: commandId 100 is the original's text-segment player — the estate command set does not reuse it (estate WAIT is 700; T4 freeze, non-reuse law)"
+                    )));
+                }
+                None => {
+                    return Err(BdrError::field(format!(
+                        "{cctx}: commandId {cid} is not in the estate command set of the enrolled drama structure"
+                    )));
+                }
+            }
+        }
+        // Choice law: OPTION headers live only in
+        // choice files; CHOICE never nests inside one.
+        if choice_files.contains(file_name.as_str()) {
+            if has_choice {
+                return Err(BdrError::field(format!(
+                    "{fctx}: a CHOICE command inside a choice file — choices never nest inside a choice file"
+                )));
+            }
+            if !has_option {
+                return Err(BdrError::field(format!(
+                    "{fctx}: choice file carries no OPTION header"
+                )));
+            }
+        } else if has_option {
+            return Err(BdrError::field(format!(
+                "{fctx}: an OPTION header outside a choice file"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The Kama catalogue of record attests entry fields
 /// beyond the entry structure's core `entry_fields`
 /// list — cross-reference and provenance fields the
@@ -996,6 +1530,8 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "expression-adaptation/1" => validate_expression_adaptation(document)?,
         "interaction-entry/1" => validate_interaction_entry(document)?,
         "interaction-scene-template/1" => validate_interaction_scene(document)?,
+        "drama-template/1" => validate_drama_structure(document)?,
+        "hypnosis2-drama-format/1" => validate_drama_template(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"

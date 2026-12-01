@@ -31,6 +31,16 @@
 //!   re-runs the same law, so a base that moves under
 //!   its instances is a census failure, not a silent
 //!   drift.
+//! - The drama family (Owner ruling 2026-12-01)
+//!   enrols by content reference: a drama template
+//!   carries its schema embedded, and the store
+//!   resolves the enrolled structure whose
+//!   `format_id` the template's format names —
+//!   absent structure `BDR-NOTFOUND`, pending
+//!   structure `BDR-PENDING`, embedded schema
+//!   drifted from the structure of record
+//!   `BDR-FREEZE` — then runs the episode field law
+//!   against that schema.
 
 use std::path::{Path, PathBuf};
 
@@ -42,12 +52,13 @@ use crate::garment;
 use crate::native;
 
 pub const MANIFEST_FORMAT: &str = "boudoir-catalogue/1";
-pub const FAMILIES: [&str; 5] = [
+pub const FAMILIES: [&str; 6] = [
     "clothing",
     "expression",
     "character-spec",
     "interaction",
     "evidence",
+    "drama",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -376,6 +387,9 @@ impl Store {
         if !native::is_instance_format(format) {
             return Ok(());
         }
+        if format == native::DRAMA_TEMPLATE_FORMAT {
+            return self.validate_drama_instance(document);
+        }
         let id = document
             .get("id")
             .and_then(Value::as_str)
@@ -425,6 +439,52 @@ impl Store {
         }
         let (_, base_document) = self.get_document(base_id)?;
         native::validate_instance_against_base(document, &base_document)
+    }
+
+    /// The drama family's relational pass: resolve the
+    /// enrolled structure for the template's format and
+    /// validate the document against it. The template
+    /// names its base by content — the schema it
+    /// embeds — so resolution scans the enrolled drama
+    /// structures for the one whose `format_id` the
+    /// document's format names. No enrolled structure
+    /// refuses by name (`BDR-NOTFOUND`); a pending
+    /// structure refuses by name (`BDR-PENDING`); the
+    /// schema freeze equality and the episode field
+    /// law run in `native.rs`.
+    fn validate_drama_instance(&self, document: &Value) -> BdrResult<()> {
+        let format = document
+            .get("format")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let id = document
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let mut pending_structure: Option<&Entry> = None;
+        for entry in &self.entries {
+            if entry.format != native::DRAMA_STRUCTURE_FORMAT {
+                continue;
+            }
+            if entry.status == "pending" {
+                pending_structure = Some(entry);
+                continue;
+            }
+            let (_, structure) = self.get_document(&entry.id)?;
+            if structure.get("format_id").and_then(Value::as_str) == Some(format) {
+                return native::validate_drama_against_structure(document, &structure);
+            }
+        }
+        if let Some(entry) = pending_structure {
+            return Err(BdrError::pending(format!(
+                "drama template `{id}`: structure `{}` is a pending enrolment; its source has not landed: {}",
+                entry.id,
+                entry.pending_source.as_deref().unwrap_or("(unnamed)")
+            )));
+        }
+        Err(BdrError::not_found(format!(
+            "drama template `{id}`: no enrolled drama structure for `{format}` — a drama template enrols only against an already-enrolled structure"
+        )))
     }
 
     /// Governed enrolment. See the module docs for the law.
