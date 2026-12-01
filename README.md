@@ -1,0 +1,78 @@
+# Boudoir
+
+The NTRanch **NSFW template registry and resolution server** — wannier's
+twin for adult production workflows. Modern MCP era only (2026-07-28),
+built on rmcp under the fleet standard (D-113).
+
+Wannier (the SFW side) is a deterministic template scaffolder. Boudoir
+mirrors that discipline on the registry side: a governed catalogue of
+field-strict canonical-JSON templates, each carrying a **freeze hash**
+(SHA-256 of its canonical bytes), **manifest-grade provenance** (source
+workflow, record, date), and a **Bloch content label** (`nsfw` /
+`nsfw-pure`). Bloch law is the founding constraint: boudoir is
+NTRanch-side; NSFW-pure content lives here and never crosses to
+qompassai.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `catalogue_list` | List entries (id, family, format, freeze hash, provenance, label, status); optional family filter. Pending enrolments list with their named source. |
+| `catalogue_get` | Fetch one enrolled document, freeze-verified against the manifest. Pending → `BDR-PENDING`; tampered → `BDR-FREEZE`. |
+| `template_validate` | Validate a document (or an enrolled id) under its family's law; reports the freeze hash. |
+| `template_resolve` | Bind an enrolled clothing template to a `body-parameters/1` document under an optional parameter assignment → `resolved-garment/1` / `resolved-hair/1`. Pure and deterministic; other families refuse by name. |
+| `template_enrol` | Governed enrolment: provenance required, freeze computed, whole-catalogue census re-run with rollback on failure. A pending slot of the same id + family is fulfilled. |
+
+## Families (V1)
+
+- **clothing** — the garment/hair template catalogue (78 templates:
+  the generic undergarment library + the torogao cast's outfits and
+  hair), enrolled by frozen copy from the garment-templates
+  programme; freeze identity is the source manifests' own hashes,
+  verified at harvest and again by the gate battery.
+- **expression** — the Fac_ panel algebra: 21 measured key-to-key
+  relations (viseme ladders, Wink2, Gaze slide, pupil maps, sparse
+  brow/mouth recipes, the two composite expressions) from the
+  panel-completion cure.
+- **character-spec** — the foundry spec-of-record skeleton (112-entry
+  expected surface) + the governed fill classes and refusals from
+  torogao-canon-gap. The skeleton and fill law are the template; a
+  girl's filled spec is an instance, never a template.
+- **interaction** — the Kama catalogue's entry structure (schema,
+  naming ruling, D-1144 source law). Its 56 entries are instances.
+- **evidence** — the one-import defaults-table pattern: five evidence
+  classes over 88 classified values, with the source table pinned by
+  hash.
+
+Three **pending enrolments** are named in the catalogue with their
+exact sources — the MoonDeep interaction standard, the cups evidence
+ladder, and the keeper-portrait extraction sheet — all in flight at
+harvest time. They enrol on landing through `template_enrol`; nothing
+about their content is invented here.
+
+Formats are specified in [FORMATS.md](FORMATS.md); the clothing
+family's own spec of record is the garment programme's FORMAT.md.
+
+## Running
+
+```
+boudoir [--home <dir>] [--catalogue <dir>]
+```
+
+Catalogue root resolution: `--catalogue`, else `$BOUDOIR_CATALOGUE`,
+else `./catalogue` when present, else `<home>/catalogue` (home:
+`--home`, else `$BOUDOIR_HOME`, else `~/.local/share/boudoir`). The
+catalogue ships in this repo under `catalogue/`.
+
+Sessions open with `server/discover`; there is no `initialize`
+handshake. Legacy contact is refused at the stdio front door with the
+typed `-32022` error naming 2026-07-28 as the one supported version.
+
+## Versioning
+
+Development register: **0.1.0** (two-register versioning — the
+production register is a separate Owner act; no 1.0 claim).
+
+## License
+
+Apache-2.0.
