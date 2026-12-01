@@ -71,3 +71,94 @@ instances.
 `classes[]` are `{class, count, rule}` and their counts must sum to
 `total` — a table whose classes do not sum is refused. `source_table`
 pins the measured source by `{path, sha256}`.
+
+## Instance kinds (V2, Owner ruling 2026-12-01)
+
+The V1 taxonomy enrolled structures only; the documents authored
+*against* those structures had no kind and were refused at the
+boundary. V2 adds one instance kind per family that has instances
+waiting. The general law: an instance names its base in a
+`base_template` reference — `{id, format, sha256}`, exactly — and
+enrols **only** against an already-enrolled structure. An
+unresolvable base refuses by name (`BDR-NOTFOUND`); a pending base
+refuses by name (`BDR-PENDING`); a base whose enrolled freeze
+differs from the named one refuses (`BDR-FREEZE`). Provenance law is
+unchanged (`BDR-PROVENANCE`), and the conformance census re-runs
+the relational law, so a base that moves under its instances fails
+the census.
+
+### `expression-adaptation/1` (expression family)
+
+A per-girl Fac_ panel subset:
+`{format, id, version, provenance, base_template, delta, panel,
+pin, subject}`. `base_template` names an `expression-template/1`.
+`delta` is the whole content — `{added_keys[], removed_keys[],
+base_key_count, panel_key_count, deviations[], inherited_flags}`,
+plus an optional `note` — under the arithmetic law
+`panel_key_count = base_key_count + |added| − |removed|`.
+Relationally: every removed key must be a key of the base algebra
+(an unknown key refuses by name); every added key must be a named
+addition the base does not already carry, prefixed by the
+adaptation's `panel`. `deviations[]` are `{name, detail, evidence}`
+— named, evidenced, never silent. `pin` is `{artefact, glb_sha256}`
+plus an optional `pin_target_count`; the pin hash is carried as
+recorded in the source record (one subset's pin predates the
+full-hash discipline and carries a recorded prefix).
+
+### `interaction-entry/1` (interaction family)
+
+A Kama catalogue entry, its fields verbatim:
+`{format, id, version, provenance, base_template,
+catalogue_sha256, …entry fields}`. `base_template` names the
+enrolled entry structure (`kama-entry-structure`, an
+`interaction-template/1`); `catalogue_sha256` pins the source
+catalogue's freeze. The entry's own `id` is the document id.
+Relationally, the admitted field vocabulary is the structure's
+`entry_schema.entry_fields` plus the catalogue of record's
+attested extension fields — `audit_source`, `lily_source`,
+`producibility`, `sos_source`, `sos_variants`, `stage_arc`
+(cross-reference and provenance fields the catalogue's series
+carry). Any other field refuses by name. Every entry must carry
+the core fields (`ache_toy_applicability`, `confidence`,
+`confidence_basis`, `id`, `name_en`, `name_en_provenance`,
+`ratings_estate_assigned`, `template`); its `template` block's
+keys are exactly the structure's `template_block`, and its
+`ratings_estate_assigned` keys exactly the structure's
+`rating_fields` — ratings and exclusions ride verbatim, never
+edited to fit.
+
+### `interaction-scene-template/1` (interaction family)
+
+A filled scene template under the MoonDeep interaction standard:
+the standard's own §7.1 record fields (`beats`, `carriers`,
+`consent`, `deviations`, `expression_arc`, `format`, `freeze_hash`,
+`geometry`, `id`, `kama_ref`, `loop`, `provenance`,
+`spectacle_attestation`) plus `version`, `base_template`, and an
+optional `origin_freeze` carrying the source artefact's own
+freeze. `base_template` names the enrolled standard
+(`moondeep-interaction-standard`). The kind's name differs from
+the standard's in-document dialect (`interaction-scene-template/1`
+in the standard's own spelling collided with the entry-structure
+kind's name at the V1 boundary) — the enrolled document is the
+source artefact with `format` renamed, `version` and
+`base_template` added, and its freeze recomputed.
+
+**Freeze law (this kind only):** the freeze is the SHA-256 of the
+canonical form with the `freeze_hash` field *omitted* — the
+standard's own discipline (§7.1: the record carries its freeze,
+computed with the field omitted). Every read, census, and
+validation of a scene document uses the omit-law; a stated
+`freeze_hash` that does not recompute is a `BDR-FREEZE` refusal.
+All other kinds freeze over their whole canonical form, as
+before.
+
+Relationally: the document's fields must be exactly the
+standard's `entry_fields` (plus the envelope members above), and
+every nested block's subfields must be among the subfields the
+standard's `template_block` admits for that block (dotted paths).
+The law is a subset law, never a completeness law — a scene whose
+`consent` carries only `state_mechanic: "none"` is conforming.
+The in-document `provenance` is the standard's own dialect
+(`{origin_lane, content_label, authored, sources}`), validated by
+this same subset law; manifest-grade provenance rides the
+enrolment argument, as the clothing family's does.

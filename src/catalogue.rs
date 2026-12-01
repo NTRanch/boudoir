@@ -20,12 +20,23 @@
 //! - Enrolment re-validates the whole catalogue after
 //!   writing and rolls back on any failure, so the store
 //!   is never left holding a state its own census rejects.
+//! - Instance kinds (V2) enrol only against an
+//!   already-enrolled base structure: the store resolves
+//!   the document's `base_template` reference, refuses
+//!   by name when it is absent (`BDR-NOTFOUND`) or
+//!   pending (`BDR-PENDING`), refuses on a freeze
+//!   mismatch between the named and the recorded base
+//!   (`BDR-FREEZE`), and runs the relational field law
+//!   against the base document itself. The census
+//!   re-runs the same law, so a base that moves under
+//!   its instances is a census failure, not a silent
+//!   drift.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::canonical::{sha256_hex, to_canonical_json};
+use crate::canonical::to_canonical_json;
 use crate::error::{BdrError, BdrResult};
 use crate::garment;
 use crate::native;
@@ -300,7 +311,7 @@ impl Store {
                 "entry `{id}`: stored document is not valid JSON: {e}"
             ))
         })?;
-        let actual = sha256_hex(to_canonical_json(&document).as_bytes());
+        let actual = native::freeze_of(&document);
         let expected = entry.sha256.as_deref().unwrap_or_default();
         if actual != expected {
             return Err(BdrError::freeze(format!(
@@ -328,6 +339,11 @@ impl Store {
                     if let Err(e) = validate_family_document(&document) {
                         failures
                             .push(json!({"id": entry.id, "code": e.code, "message": e.message}));
+                    } else if native::is_instance_format(&entry.format)
+                        && let Err(e) = self.validate_instance(&document)
+                    {
+                        failures
+                            .push(json!({"id": entry.id, "code": e.code, "message": e.message}));
                     }
                 }
                 Err(e) => {
@@ -341,6 +357,74 @@ impl Store {
             "ok": failures.is_empty(),
             "failures": failures,
         })
+    }
+
+    /// The relational pass for the instance kinds:
+    /// resolve the document's `base_template` reference
+    /// against the catalogue and validate the document
+    /// against the enrolled base. Non-instance documents
+    /// pass trivially. The base must exist, be enrolled
+    /// (not a pending slot), be of the format the
+    /// instance names, and freeze to exactly the hash
+    /// the instance names — each failure refuses by
+    /// name.
+    pub fn validate_instance(&self, document: &Value) -> BdrResult<()> {
+        let format = document
+            .get("format")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !native::is_instance_format(format) {
+            return Ok(());
+        }
+        let id = document
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let base_ref = document
+            .get("base_template")
+            .and_then(Value::as_object)
+            .ok_or_else(|| {
+                BdrError::field(format!(
+                    "instance `{id}`: missing `base_template` reference"
+                ))
+            })?;
+        let base_id = base_ref
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let base_format = base_ref
+            .get("format")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let base_sha = base_ref
+            .get("sha256")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let entry = self.get_entry(base_id).ok_or_else(|| {
+            BdrError::not_found(format!(
+                "instance `{id}`: base template `{base_id}` is not enrolled — an instance enrols only against an already-enrolled structure"
+            ))
+        })?;
+        if entry.status == "pending" {
+            return Err(BdrError::pending(format!(
+                "instance `{id}`: base template `{base_id}` is a pending enrolment; its source has not landed: {}",
+                entry.pending_source.as_deref().unwrap_or("(unnamed)")
+            )));
+        }
+        if entry.format != base_format {
+            return Err(BdrError::field(format!(
+                "instance `{id}`: base `{base_id}` is enrolled as `{}`, not `{base_format}`",
+                entry.format
+            )));
+        }
+        let recorded = entry.sha256.as_deref().unwrap_or_default();
+        if recorded != base_sha {
+            return Err(BdrError::freeze(format!(
+                "instance `{id}`: base `{base_id}` freeze mismatch — document names {base_sha}, catalogue records {recorded}"
+            )));
+        }
+        let (_, base_document) = self.get_document(base_id)?;
+        native::validate_instance_against_base(document, &base_document)
     }
 
     /// Governed enrolment. See the module docs for the law.
@@ -357,7 +441,10 @@ impl Store {
         }
         native::read_provenance(provenance, "enrolment")?;
         let (id, format, family) = validate_family_document(document)?;
-        let freeze = sha256_hex(to_canonical_json(document).as_bytes());
+        if native::is_instance_format(&format) {
+            self.validate_instance(document)?;
+        }
+        let freeze = native::freeze_of(document);
 
         let mut fulfilled_pending = false;
         if let Some(existing) = self.get_entry(&id) {

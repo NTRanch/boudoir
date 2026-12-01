@@ -6,6 +6,14 @@
 //! and a hand-computed resolve checked against the
 //! binding's arithmetic (not against another run of the
 //! same code).
+//!
+//! V2 adds the instance-kind controls: an instance
+//! against a nonexistent base refuses by name, an
+//! instance carrying a field its structure does not
+//! admit refuses by name, a tampered source-freeze
+//! refuses, a delta key outside the base algebra refuses
+//! by name, and instance enrolment is twin-run
+//! deterministic.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -90,7 +98,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(85));
+    assert_eq!(census["checked"], json!(149));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -121,7 +129,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(85));
+    assert_eq!(a["count"], json!(149));
 }
 
 #[test]
@@ -350,4 +358,184 @@ fn enrol_happy_path_duplicate_and_pending_fulfilment() {
         .get_document("gate-pending-standard")
         .expect("fulfilled entry reads");
     assert_eq!(doc["id"], json!("gate-pending-standard"));
+}
+
+fn shipped_doc(id: &str) -> Value {
+    shipped().get_document(id).expect("shipped document").1
+}
+
+fn enrol_into_scratch(
+    name: &str,
+    document: Value,
+    label: &str,
+) -> (PathBuf, Result<Value, boudoir::tools::Failure>) {
+    let dir = temp_dir(name);
+    copy_tree(Path::new("catalogue"), &dir);
+    let mut store = Store::open(&dir).expect("store opens");
+    let out = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document,
+            "content_label": label,
+            "provenance": good_provenance()
+        }),
+    );
+    (dir, out)
+}
+
+#[test]
+fn instance_enrolments_present_and_valid() {
+    // One enrolled instance of each V2 kind validates
+    // against its base through the tool surface.
+    let mut store = shipped();
+    for id in ["fac-panel-subset-solenne", "III", "INT-III"] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+    }
+    // The scene kind's structural invariant: the freeze
+    // the manifest records is the document's own
+    // `freeze_hash` field (the omit-law identity).
+    let (entry, doc) = store.get_document("INT-III").expect("INT-III reads");
+    assert_eq!(
+        entry.sha256.as_deref(),
+        doc["freeze_hash"].as_str(),
+        "scene freeze is its freeze_hash field"
+    );
+}
+
+#[test]
+fn instance_base_absent_refused() {
+    // CONTROL: an instance naming a base that is not
+    // enrolled refuses by name (BDR-NOTFOUND) — the
+    // founding rule: instances enrol only against an
+    // already-enrolled structure.
+    let mut document = shipped_doc("fac-panel-subset-sable");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-subset-absent"));
+    obj["base_template"]["id"] = json!("no-such-base");
+    let (_dir, out) = enrol_into_scratch("absent-base", document, "nsfw");
+    let err = out.expect_err("absent base must be refused");
+    assert_eq!(err.code, "BDR-NOTFOUND", "got: {}", err.message);
+    assert!(
+        err.message.contains("no-such-base"),
+        "refusal names the base: {}",
+        err.message
+    );
+}
+
+#[test]
+fn instance_tampered_base_freeze_refused() {
+    // CONTROL: an instance naming the right base at the
+    // wrong freeze refuses (BDR-FREEZE), naming both
+    // hashes.
+    let mut document = shipped_doc("fac-panel-subset-sable");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-subset-tampered"));
+    let named = obj["base_template"]["sha256"]
+        .as_str()
+        .expect("base freeze")
+        .to_string();
+    let flipped = format!(
+        "{}{}",
+        if named.starts_with('0') { "1" } else { "0" },
+        &named[1..]
+    );
+    obj["base_template"]["sha256"] = json!(flipped);
+    let (_dir, out) = enrol_into_scratch("tampered-base", document, "nsfw");
+    let err = out.expect_err("tampered source freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+    assert!(
+        err.message.contains("fac-panel-algebra"),
+        "refusal names the base: {}",
+        err.message
+    );
+}
+
+#[test]
+fn instance_unadmitted_field_refused() {
+    // CONTROL: an entry carrying a field its structure
+    // does not admit refuses by name (BDR-FIELD). The
+    // relational pass runs before the duplicate check,
+    // so the shipped entry's own id is no shield.
+    let mut document = shipped_doc("III");
+    document
+        .as_object_mut()
+        .expect("object")
+        .insert("gate_bogus_field".into(), json!(true));
+    let (_dir, out) = enrol_into_scratch("unadmitted-field", document, "nsfw-pure");
+    let err = out.expect_err("unadmitted field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("gate_bogus_field"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn instance_removed_key_not_in_base_refused() {
+    // CONTROL: a delta removing a key the base algebra
+    // does not carry refuses by name (BDR-FIELD). The
+    // counts are kept arithmetically consistent so the
+    // relational law is the one that fires.
+    let mut document = shipped_doc("fac-panel-subset-sable");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-subset-badkey"));
+    obj["delta"]["removed_keys"] = json!(["Fac_Not_A_Key"]);
+    let recorded = obj["delta"]["panel_key_count"].as_i64().expect("count");
+    obj["delta"]["panel_key_count"] = json!(recorded - 1);
+    let (_dir, out) = enrol_into_scratch("bad-removed-key", document, "nsfw");
+    let err = out.expect_err("unknown removed key must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("Fac_Not_A_Key"),
+        "refusal names the key: {}",
+        err.message
+    );
+}
+
+#[test]
+fn scene_template_tamper_refused() {
+    // CONTROL: the scene kind's omit-law freeze is a
+    // real freeze — tamper a value in the stored scene
+    // document and the read refuses (BDR-FREEZE).
+    let dir = temp_dir("scene-tamper");
+    copy_tree(Path::new("catalogue"), &dir);
+    let target = dir.join("templates/INT-III.json");
+    let mut doc: Value =
+        serde_json::from_str(&fs::read_to_string(&target).expect("read scene")).expect("parses");
+    doc["loop"]["frames"] = json!(73);
+    fs::write(&target, serde_json::to_string(&doc).expect("serialize")).expect("write tampered");
+    let store = Store::open(&dir).expect("store opens");
+    let err = store
+        .get_document("INT-III")
+        .expect_err("tampered scene freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+}
+
+#[test]
+fn instance_enrol_twin_run_deterministic() {
+    // CONTROL: the same instance enrolment into two
+    // scratch copies of the shipped catalogue produces
+    // the same outcome freeze and byte-identical store
+    // state.
+    let mut document = shipped_doc("fac-panel-subset-sable");
+    document
+        .as_object_mut()
+        .expect("object")
+        .insert("id".into(), json!("gate-subset-twin"));
+    let (dir_a, out_a) = enrol_into_scratch("twin-a", document.clone(), "nsfw");
+    let (dir_b, out_b) = enrol_into_scratch("twin-b", document, "nsfw");
+    let a = out_a.expect("twin a enrols");
+    let b = out_b.expect("twin b enrols");
+    assert_eq!(a["freeze_sha256"], b["freeze_sha256"]);
+    for rel in ["catalogue.json", "templates/gate-subset-twin.json"] {
+        assert_eq!(
+            fs::read(dir_a.join(rel)).expect("read a"),
+            fs::read(dir_b.join(rel)).expect("read b"),
+            "twin-run bytes differ for {rel}"
+        );
+    }
 }

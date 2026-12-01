@@ -70,7 +70,7 @@ typed `-32022` error naming 2026-07-28 as the one supported version.
 
 ## Versioning
 
-Development register: **0.1.0** (two-register versioning — the
+Development register: **0.2.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 
 ## License

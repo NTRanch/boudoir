@@ -128,6 +128,7 @@ fn template_validate(store: &Store, args: &Map<String, Value>) -> ToolResult {
         let id = req_string(args, "id")?;
         let (entry, document) = store.get_document(&id)?;
         let (_, format, family) = validate_family_document(&document)?;
+        store.validate_instance(&document)?;
         return Ok(json!({
             "id": id,
             "format": format,
@@ -138,11 +139,12 @@ fn template_validate(store: &Store, args: &Map<String, Value>) -> ToolResult {
     }
     let document = args.get("document").expect("checked above").clone();
     let (id, format, family) = validate_family_document(&document)?;
+    store.validate_instance(&document)?;
     Ok(json!({
         "id": id,
         "format": format,
         "family": family,
-        "freeze_sha256": crate::canonical::freeze_hex(&document),
+        "freeze_sha256": crate::native::freeze_of(&document),
         "valid": true,
     }))
 }
