@@ -41,6 +41,38 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+fn plant_pending(dir: &Path, id: &str) {
+    // Plant a pending slot in a scratch copy of the shipped
+    // catalogue. Since the 2026-12-01 fulfilment landed, the
+    // shipped catalogue carries no pending entries of its
+    // own, so the pending-refusal and pending-fulfilment
+    // controls plant their subject rather than depending on
+    // an unfulfilled slot still existing.
+    let manifest_path = dir.join("catalogue.json");
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).expect("read manifest"))
+            .expect("manifest parses");
+    manifest["entries"]
+        .as_array_mut()
+        .expect("entries array")
+        .push(json!({
+            "id": id,
+            "family": "interaction",
+            "format": "interaction-template/1",
+            "path": null,
+            "sha256": null,
+            "content_label": "nsfw-pure",
+            "status": "pending",
+            "provenance": good_provenance(),
+            "pending_source": "gate battery — planted pending slot"
+        }));
+    fs::write(
+        &manifest_path,
+        serde_json::to_string(&manifest).expect("serialize manifest"),
+    )
+    .expect("write manifest");
+}
+
 fn good_provenance() -> Value {
     json!({
         "source_workflow": "gate battery",
@@ -58,8 +90,8 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(82));
-    assert_eq!(census["pending"], json!(3));
+    assert_eq!(census["checked"], json!(85));
+    assert_eq!(census["pending"], json!(0));
 }
 
 #[test]
@@ -160,9 +192,15 @@ fn planted_bad_freeze_refused() {
 
 #[test]
 fn pending_entry_refused_by_name() {
-    let store = shipped();
+    // CONTROL: a pending entry refuses by name on read
+    // (BDR-PENDING), never serving a document it does not
+    // hold. Planted subject: see plant_pending.
+    let dir = temp_dir("pending");
+    copy_tree(Path::new("catalogue"), &dir);
+    plant_pending(&dir, "gate-pending-standard");
+    let store = Store::open(&dir).expect("store opens");
     let err = store
-        .get_document("moondeep-interaction-standard")
+        .get_document("gate-pending-standard")
         .expect_err("pending entry must refuse");
     assert_eq!(err.code, "BDR-PENDING", "got: {}", err.message);
 }
@@ -242,6 +280,7 @@ fn resolve_other_family_refused() {
 fn enrol_happy_path_duplicate_and_pending_fulfilment() {
     let dir = temp_dir("enrol");
     copy_tree(Path::new("catalogue"), &dir);
+    plant_pending(&dir, "gate-pending-standard");
     let mut store = Store::open(&dir).expect("store opens");
 
     let document = json!({
@@ -281,11 +320,11 @@ fn enrol_happy_path_duplicate_and_pending_fulfilment() {
     .expect_err("duplicate enrolment must be refused");
     assert_eq!(err.code, "BDR-DUPLICATE", "got: {}", err.message);
 
-    // The pending interaction slot is fulfilled by an
+    // A pending interaction slot is fulfilled by an
     // enrolment of the same id and family.
     let interaction = json!({
         "format": "interaction-template/1",
-        "id": "moondeep-interaction-standard",
+        "id": "gate-pending-standard",
         "version": 1,
         "provenance": good_provenance(),
         "entry_schema": {
@@ -308,7 +347,7 @@ fn enrol_happy_path_duplicate_and_pending_fulfilment() {
     .expect("pending fulfilment succeeds");
     assert_eq!(out["fulfilled_pending"], json!(true));
     let (_, doc) = store
-        .get_document("moondeep-interaction-standard")
+        .get_document("gate-pending-standard")
         .expect("fulfilled entry reads");
-    assert_eq!(doc["id"], json!("moondeep-interaction-standard"));
+    assert_eq!(doc["id"], json!("gate-pending-standard"));
 }
