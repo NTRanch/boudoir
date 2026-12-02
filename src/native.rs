@@ -159,6 +159,7 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "cookbook-template/1" | "cookbook/1" | "link-record/1" => Some("cookbook"),
         "skill-record/1" => Some("skill"),
         "manga-template/1" | "balloon-template/1" | "manga-page-spec/1" => Some("manga"),
+        "game-pattern-template/1" => Some("game-pattern"),
         _ => None,
     }
 }
@@ -2320,6 +2321,61 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
     }
 }
 
+/// The game-pattern family's mechanism template: one
+/// game-design mechanism, generalized and game-agnostic,
+/// harvested from a named source game (AGW review
+/// 2026-12-01, phase-3 adaptation lane P3-1). The
+/// document carries the mechanism only — no assets, art,
+/// text, or code from the source game. `origin_lane`
+/// must name the harvesting lane (`agw-review-20261201`);
+/// any other value refuses by name. `adoption` is the
+/// pattern's standing in the estate: `candidate` (a
+/// harvested mechanism, available for use) or `adopted`
+/// (ruled a default — a pattern card other work follows).
+fn validate_game_pattern(document: &Value) -> BdrResult<()> {
+    let ctx = "game-pattern-template";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "pattern_kind",
+            "mechanism",
+            "inputs",
+            "state",
+            "rules",
+            "gates",
+            "source_game",
+            "origin_lane",
+            "adoption",
+        ],
+        ctx,
+    )?;
+    req_str(obj, "pattern_kind", ctx)?;
+    req_str(obj, "mechanism", ctx)?;
+    for field in ["inputs", "state", "rules", "gates"] {
+        let value = obj.get(field).cloned().unwrap_or(Value::Null);
+        str_arr(&value, &format!("{ctx}.{field}"))?;
+    }
+    req_str(obj, "source_game", ctx)?;
+    let origin_lane = req_str(obj, "origin_lane", ctx)?;
+    if origin_lane != "agw-review-20261201" {
+        return Err(BdrError::field(format!(
+            "{ctx}: `origin_lane` must be `agw-review-20261201`, got `{origin_lane}`"
+        )));
+    }
+    let adoption = req_str(obj, "adoption", ctx)?;
+    if !["candidate", "adopted"].contains(&adoption) {
+        return Err(BdrError::field(format!(
+            "{ctx}: unknown adoption `{adoption}` (admitted: candidate, adopted)"
+        )));
+    }
+    Ok(())
+}
+
 /// Validate a native-family document (anything but the
 /// clothing family, which `garment.rs` owns).
 pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
@@ -2341,6 +2397,7 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "manga-template/1" => validate_manga_structure(document)?,
         "balloon-template/1" => validate_balloon_structure(document)?,
         "manga-page-spec/1" => validate_manga_page_spec(document)?,
+        "game-pattern-template/1" => validate_game_pattern(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"

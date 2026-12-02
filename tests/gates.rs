@@ -116,8 +116,114 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(169));
+    assert_eq!(census["checked"], json!(193));
     assert_eq!(census["pending"], json!(0));
+}
+
+fn game_pattern_document() -> Value {
+    json!({
+        "format": "game-pattern-template/1",
+        "id": "gate-game-pattern",
+        "version": 1,
+        "provenance": good_provenance(),
+        "pattern_kind": "gate-fixture",
+        "mechanism": "A fixture mechanism for the gate battery.",
+        "inputs": ["fixture input"],
+        "state": ["fixture state"],
+        "rules": ["fixture rule"],
+        "gates": ["fixture gate"],
+        "source_game": "Gate Fixture",
+        "origin_lane": "agw-review-20261201",
+        "adoption": "candidate"
+    })
+}
+
+#[test]
+fn game_pattern_enrols_and_reads_back() {
+    let dir = temp_dir("gamepattern");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let out = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": game_pattern_document(),
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect("game-pattern enrolment must succeed");
+    assert_eq!(out["family"], json!("game-pattern"));
+    let (_, doc) = store.get_document("gate-game-pattern").expect("read back");
+    assert_eq!(doc["origin_lane"], json!("agw-review-20261201"));
+}
+
+#[test]
+fn planted_game_pattern_sfw_label_refused() {
+    // CONTROL: the Bloch label set is closed (`nsfw` |
+    // `nsfw-pure`); an `sfw` label on a game-pattern
+    // enrolment refuses by name (BDR-LABEL).
+    let dir = temp_dir("gamepattern-sfw");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": game_pattern_document(),
+            "content_label": "sfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("sfw label must be refused");
+    assert_eq!(err.code, "BDR-LABEL", "got: {}", err.message);
+}
+
+#[test]
+fn planted_game_pattern_wrong_origin_lane_refused() {
+    // CONTROL: a game-pattern document whose origin_lane
+    // is not the harvesting lane refuses by name
+    // (BDR-FIELD).
+    let dir = temp_dir("gamepattern-origin");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let mut document = game_pattern_document();
+    document
+        .as_object_mut()
+        .expect("object")
+        .insert("origin_lane".to_string(), json!("some-other-lane"));
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document,
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("wrong origin_lane must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+}
+
+#[test]
+fn planted_game_pattern_unknown_field_refused() {
+    // CONTROL: the game-pattern kind is field-strict; an
+    // unadmitted field refuses by name (BDR-FIELD).
+    let dir = temp_dir("gamepattern-field");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let mut document = game_pattern_document();
+    document
+        .as_object_mut()
+        .expect("object")
+        .insert("bogus_field".to_string(), json!("x"));
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document,
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("unknown field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
 }
 
 #[test]
@@ -147,7 +253,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(169));
+    assert_eq!(a["count"], json!(193));
 }
 
 #[test]

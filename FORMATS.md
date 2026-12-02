@@ -386,3 +386,21 @@ nested art/tone/balloon/gen/bw blocks — against the
 structure's admitted vocabulary, and the spec's
 `reading_direction` against the admitted directions; an
 unadmitted field refuses by name (`BDR-FIELD`).
+
+## The game-pattern family (AGW enrolment, 2026-12-01)
+
+### `game-pattern-template/1` — a game-design mechanism
+
+`{format, id, version, provenance, pattern_kind, mechanism,
+inputs[], state[], rules[], gates[], source_game, origin_lane,
+adoption}`. One mechanism per document, generalized and
+game-agnostic, harvested from the source game named in
+`source_game` and cited in the document's provenance. The
+document carries the mechanism only — no assets, art, text, or
+code from the source game. `origin_lane` must be
+`agw-review-20261201` (the harvesting lane); any other value
+refuses by name (`BDR-FIELD`). `adoption` is `candidate` (a
+harvested mechanism, available for use) or `adopted` (ruled a
+default — a pattern card other work follows). Labels follow
+boudoir's closed set: format entries file under `nsfw` by
+family precedent, whatever the mechanism's own content.

@@ -101,6 +101,24 @@ here) adds three kinds:
   admitted — first citizen: the pilot page spec (Alma, "First
   Light at the Creamery").
 
+## Game-pattern family (0.6.0)
+
+The AGW enrolment (Adult Games Week review 2026-12-01, phase-3
+lane P3-1) adds one kind:
+
+- **game-pattern** — `game-pattern-template/1`: one game-design
+  mechanism per document, generalized and game-agnostic,
+  harvested from a named source game in the AGW census (24
+  patterns: scene versioning and structure, relationship
+  models, progression gates, crafting systems, gallery policy,
+  and interactive-scene pacing). Each document carries the
+  mechanism only — no assets, art, text, or code from its
+  source game — with the source game cited in its provenance
+  and `origin_lane: agw-review-20261201` enforced by the
+  family's law. Two patterns are enrolled as `adopted` (the
+  estate's defaults): flavour-vector cooking and the
+  defeat-independent gallery unlock policy.
+
 Formats are specified in [FORMATS.md](FORMATS.md); the clothing
 family's own spec of record is the garment programme's FORMAT.md.
 
@@ -148,7 +166,7 @@ family law, census-with-rollback) is identical on both faces.
 
 ## Versioning
 
-Development register: **0.5.0** (two-register versioning — the
+Development register: **0.6.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 
 ## License
