@@ -1126,3 +1126,83 @@ fn balloon_tail_default_must_be_admitted() {
         err.message
     );
 }
+
+#[test]
+fn freeze_repair_noop_on_shipped_catalogue() {
+    // A conforming catalogue needs no repair: the repair
+    // pass reports zero repairs and does not rewrite the
+    // manifest.
+    let mut store = shipped();
+    let manifest_before = fs::read_to_string("catalogue/catalogue.json").expect("read manifest");
+    let repairs = store.repair_freezes().expect("repair runs");
+    assert!(repairs.is_empty(), "no repairs expected: {repairs:?}");
+    let manifest_after = fs::read_to_string("catalogue/catalogue.json").expect("read manifest");
+    assert_eq!(manifest_before, manifest_after, "manifest untouched");
+}
+
+#[test]
+fn freeze_repair_fixes_planted_manifest_drift() {
+    // CONTROL: plant a drifted freeze in a scratch copy
+    // of the shipped catalogue (one entry's recorded
+    // freeze replaced by a foreign hash). The census
+    // refuses it by name (BDR-FREEZE); the governed
+    // repair re-records exactly that one freeze — the
+    // document's own computed freeze, which is the
+    // shipped catalogue's recorded value — and the
+    // census goes green.
+    let dir = temp_dir("freeze-repair");
+    copy_tree(Path::new("catalogue"), &dir);
+    let target = "cordelia-outfit-scale-dress";
+    let original = shipped()
+        .get_entry(target)
+        .expect("entry exists")
+        .sha256
+        .clone()
+        .expect("enrolled freeze");
+    let manifest_path = dir.join("catalogue.json");
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).expect("read manifest"))
+            .expect("manifest parses");
+    for entry in manifest["entries"].as_array_mut().expect("entries array") {
+        if entry["id"] == target {
+            entry["sha256"] =
+                json!("0000000000000000000000000000000000000000000000000000000000000000");
+        }
+    }
+    fs::write(
+        &manifest_path,
+        serde_json::to_string(&manifest).expect("serialize manifest"),
+    )
+    .expect("write manifest");
+
+    let mut store = Store::open(&dir).expect("store opens");
+    let census = store.validate_all();
+    assert_eq!(census["ok"], json!(false), "planted drift trips the census");
+    assert!(
+        census["failures"]
+            .as_array()
+            .expect("failures")
+            .iter()
+            .any(|f| f["id"] == target && f["code"] == "BDR-FREEZE"),
+        "the planted entry refuses BDR-FREEZE: {census}"
+    );
+
+    let repairs = store.repair_freezes().expect("repair runs");
+    assert_eq!(repairs.len(), 1, "exactly one repair: {repairs:?}");
+    assert_eq!(repairs[0].id, target);
+    assert_eq!(
+        repairs[0].recorded,
+        "0000000000000000000000000000000000000000000000000000000000000000"
+    );
+    assert_eq!(
+        repairs[0].computed, original,
+        "repair restores the true freeze"
+    );
+    let census = store.validate_all();
+    assert_eq!(
+        census["ok"],
+        json!(true),
+        "census green after repair: {census}"
+    );
+    store.get_document(target).expect("repaired entry reads");
+}

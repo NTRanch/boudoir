@@ -197,6 +197,17 @@ pub struct EnrolOutcome {
     pub fulfilled_pending: bool,
 }
 
+/// One manifest freeze corrected by
+/// [`Store::repair_freezes`]: the entry whose recorded
+/// freeze disagreed with its document's computed freeze,
+/// with both hashes named.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FreezeRepair {
+    pub id: String,
+    pub recorded: String,
+    pub computed: String,
+}
+
 /// Validate a document under its family's law; returns
 /// (id, format, family). Clothing goes through the
 /// garment reader (its `GTM-*` codes preserved), the
@@ -383,6 +394,115 @@ impl Store {
             "ok": failures.is_empty(),
             "failures": failures,
         })
+    }
+
+    /// Governed manifest freeze repair. The manifest is
+    /// the report of record for each enrolled document's
+    /// freeze; where a recorded freeze disagrees with the
+    /// freeze the document on disk computes under the
+    /// store's own law (`native::freeze_of` over the
+    /// exact parse), one of the two sides is wrong, and
+    /// this repair exists for the case where the document
+    /// is artefact-true and the recorded freeze is not
+    /// (e.g. a freeze computed by a foreign path — a hash
+    /// of the written file rather than of the document).
+    ///
+    /// The repair is conservative by construction:
+    /// - Every enrolled document is read by the store's
+    ///   own path (exact parse) and must validate under
+    ///   its family's law before its computed freeze may
+    ///   be recorded; an unreadable or invalid document
+    ///   refuses the whole repair by name, changing
+    ///   nothing.
+    /// - Only the `sha256` field of a mismatched entry
+    ///   changes; documents are never written.
+    /// - The manifest is rewritten through
+    ///   `write_manifest`, the whole-catalogue census
+    ///   re-runs, and any census failure rolls the
+    ///   manifest and the in-memory entries back to
+    ///   their pre-repair state (the enrolment rollback
+    ///   shape).
+    /// - A catalogue with no mismatches is a no-op: the
+    ///   manifest is not rewritten.
+    ///
+    /// Returns the repairs made, in entry order, each
+    /// naming the recorded and computed hashes.
+    pub fn repair_freezes(&mut self) -> BdrResult<Vec<FreezeRepair>> {
+        // Determination pass: compute every enrolled
+        // entry's true freeze and validate its document.
+        // Nothing is mutated in this pass, so a refusal
+        // here leaves the catalogue exactly as found.
+        let mut repairs: Vec<FreezeRepair> = Vec::new();
+        for entry in &self.entries {
+            if entry.status == "pending" {
+                continue;
+            }
+            let path = self.root.join(entry.path.as_deref().unwrap_or_default());
+            let text = std::fs::read_to_string(&path).map_err(|e| {
+                BdrError::io(format!(
+                    "entry `{}`: cannot read {}: {e}",
+                    entry.id,
+                    path.display()
+                ))
+            })?;
+            let document: Value = crate::canonical::parse_exact(&text).map_err(|e| {
+                BdrError::freeze(format!(
+                    "entry `{}`: stored document is not valid JSON: {e}",
+                    entry.id
+                ))
+            })?;
+            validate_family_document(&document)?;
+            let computed = native::freeze_of(&document);
+            let recorded = entry.sha256.as_deref().unwrap_or_default();
+            if computed != recorded {
+                repairs.push(FreezeRepair {
+                    id: entry.id.clone(),
+                    recorded: recorded.to_string(),
+                    computed,
+                });
+            }
+        }
+        if repairs.is_empty() {
+            return Ok(repairs);
+        }
+
+        // Snapshot for rollback: manifest bytes and the
+        // in-memory entries (the enrolment shape).
+        let manifest_path = self.root.join("catalogue.json");
+        let manifest_before = std::fs::read(&manifest_path).ok();
+        let entries_before = self.entries.clone();
+
+        for repair in &repairs {
+            let entry = self
+                .entries
+                .iter_mut()
+                .find(|e| e.id == repair.id)
+                .expect("repair names an enrolled entry");
+            entry.sha256 = Some(repair.computed.clone());
+        }
+        if let Err(e) = self.write_manifest() {
+            self.entries = entries_before;
+            if let Some(bytes) = &manifest_before {
+                let _ = std::fs::write(&manifest_path, bytes);
+            }
+            return Err(e);
+        }
+        let census = self.validate_all();
+        if census["ok"] != Value::Bool(true) {
+            let first = census["failures"]
+                .as_array()
+                .and_then(|f| f.first())
+                .cloned()
+                .unwrap_or(Value::Null);
+            self.entries = entries_before;
+            if let Some(bytes) = &manifest_before {
+                let _ = std::fs::write(&manifest_path, bytes);
+            }
+            return Err(BdrError::manifest(format!(
+                "post-repair census failed; freeze repair rolled back: {first}"
+            )));
+        }
+        Ok(repairs)
     }
 
     /// The relational pass for the instance kinds:
