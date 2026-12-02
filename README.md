@@ -99,6 +99,33 @@ Sessions open with `server/discover`; there is no `initialize`
 handshake. Legacy contact is refused at the stdio front door with the
 typed `-32022` error naming 2026-07-28 as the one supported version.
 
+### Enrolling from the command line
+
+`template_enrol` also has a general CLI face, `boudoir-enrol`:
+
+```
+boudoir-enrol --catalogue <dir> --document <file.json> \
+    --content-label <nsfw|nsfw-pure> --provenance <file.json>
+```
+
+Every argument is required and named by the caller — in particular
+`--catalogue` has **no default**: this face never resolves a
+catalogue the way the server does and never targets the live
+catalogue implicitly; an invocation without `--catalogue` refuses
+by name. The binary calls the same dispatch the MCP verb serves, so
+the governance law (`BDR-PROVENANCE`, `BDR-LABEL`, `BDR-DUPLICATE`,
+family law, census-with-rollback) is identical on both faces.
+
+> **Warning — `enrol-gw1` is a one-shot tranche artefact, not a
+> general enrolment tool.** It was a garments-tranche scratch
+> binary with four hardcoded enrolments (`bikini-brief-draft`,
+> `bikini-brief-fit-report`, `lux-anchors`, `draft-constants`)
+> targeted at the live catalogue; running it bare attempts those
+> four live enrolments. Its source was removed at that tranche's
+> cleanup and it is not part of this tree — a stale build artefact
+> may survive in a mirror's `target/` directory. Do not run it;
+> enrol through `template_enrol` or `boudoir-enrol`.
+
 ## Versioning
 
 Development register: **0.4.0** (two-register versioning — the
