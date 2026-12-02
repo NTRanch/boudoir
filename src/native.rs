@@ -86,6 +86,28 @@
 //!   dependencies (names, not enrolment references),
 //!   and the document body, served as data.
 //!
+//! The manga family (Owner ruling 2026-12-01 — the
+//! manga pipeline's templatable artefacts enrol into
+//! boudoir, the template home) adds three kinds:
+//!
+//! - `manga-template/1` — the page-spec structure:
+//!   the field vocabulary a manga page spec is
+//!   authored against (top-level, page, font, row,
+//!   panel, art, tone, balloon, gen, and `bw` blocks),
+//!   the admitted reading directions, the layout
+//!   forms and corpus devices, and the composition
+//!   law (spec + art in, byte-identical page out).
+//! - `balloon-template/1` — the lettering structure:
+//!   the balloon types and tail styles of lettering
+//!   v2, the sfx kind, the geometry fit law, and the
+//!   named lettering errors. A type's default tail
+//!   must be an admitted tail style.
+//! - `manga-page-spec/1` — a page spec, an instance
+//!   kind against the enrolled page-spec structure,
+//!   carrying the spec verbatim. The relational pass
+//!   checks every field the spec uses against the
+//!   structure's admitted vocabulary.
+//!
 //! The ache law is mechanical, not prose-only: a fixed
 //! vocabulary of override claims (`FORBIDDEN_STEP_CLAIMS`)
 //! refuses by name (`BDR-ACHE`) wherever it appears in
@@ -124,8 +146,9 @@ use crate::error::{BdrError, BdrResult};
 pub fn family_of(format: &str) -> Option<&'static str> {
     match format {
         "garment-template/1" | "hair-template/1" => Some("clothing"),
-        "garment-draft/1" | "garment-anchors/1" | "garment-fit-report/1"
-        | "draft-constants/1" => Some("clothing-build"),
+        "garment-draft/1" | "garment-anchors/1" | "garment-fit-report/1" | "draft-constants/1" => {
+            Some("clothing-build")
+        }
         "expression-template/1" | "expression-adaptation/1" => Some("expression"),
         "character-spec-template/1" => Some("character-spec"),
         "interaction-template/1" | "interaction-entry/1" | "interaction-scene-template/1" => {
@@ -135,6 +158,7 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "drama-template/1" | "hypnosis2-drama-format/1" => Some("drama"),
         "cookbook-template/1" | "cookbook/1" | "link-record/1" => Some("cookbook"),
         "skill-record/1" => Some("skill"),
+        "manga-template/1" | "balloon-template/1" | "manga-page-spec/1" => Some("manga"),
         _ => None,
     }
 }
@@ -160,6 +184,7 @@ pub fn is_instance_format(format: &str) -> bool {
             | "interaction-scene-template/1"
             | "cookbook/1"
             | "hypnosis2-drama-format/1"
+            | "manga-page-spec/1"
     )
 }
 
@@ -592,6 +617,160 @@ fn read_base_template(
     }
     let base_sha = req_sha256(base, "sha256", &format!("{ctx}.base_template"))?;
     Ok((base_id, base_format, base_sha))
+}
+
+/// The manga family's page-spec structure: the field
+/// vocabulary a page spec is authored against (census:
+/// the manga pipeline's spec of record — the pilot page
+/// spec plus the pipeline README's documented fields,
+/// including the optional `tone_mode` / `bw` blocks and
+/// the BW_DEFAULTS parameter names).
+fn validate_manga_structure(document: &Value) -> BdrResult<()> {
+    let ctx = "manga-template";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "top_level_fields",
+            "page_fields",
+            "font_fields",
+            "row_fields",
+            "panel_fields",
+            "art_fields",
+            "tone_fields",
+            "balloon_fields",
+            "gen_fields",
+            "bw_fields",
+            "reading_directions",
+            "layout_forms",
+            "devices",
+            "composition_law",
+            "source_law",
+        ],
+        ctx,
+    )?;
+    for field in [
+        "top_level_fields",
+        "page_fields",
+        "font_fields",
+        "row_fields",
+        "panel_fields",
+        "art_fields",
+        "tone_fields",
+        "balloon_fields",
+        "gen_fields",
+        "bw_fields",
+        "reading_directions",
+    ] {
+        let value = obj.get(field).cloned().unwrap_or(Value::Null);
+        str_arr(&value, &format!("{ctx}.{field}"))?;
+    }
+    for (field, entries) in [
+        ("layout_forms", req_arr(obj, "layout_forms", ctx)?),
+        ("devices", req_arr(obj, "devices", ctx)?),
+    ] {
+        for (i, entry) in entries.iter().enumerate() {
+            let ectx = format!("{ctx}.{field}[{i}]");
+            let entry = entry
+                .as_object()
+                .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+            exact_fields(entry, &["name", "rule"], &ectx)?;
+            req_str(entry, "name", &ectx)?;
+            req_str(entry, "rule", &ectx)?;
+        }
+    }
+    req_str(obj, "composition_law", ctx)?;
+    req_str(obj, "source_law", ctx)?;
+    Ok(())
+}
+
+/// The manga family's lettering structure: the balloon
+/// types, tail styles, and fit law of the lettering
+/// engine (lettering v2 census from the engine source:
+/// BALLOON_TYPES, TAIL_STYLES, the sfx kind, and the
+/// named lettering errors). A type's `tail_default`
+/// must be one of the admitted tail styles.
+fn validate_balloon_structure(document: &Value) -> BdrResult<()> {
+    let ctx = "balloon-template";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "types",
+            "tail_styles",
+            "sfx",
+            "fit_law",
+            "named_errors",
+        ],
+        ctx,
+    )?;
+    let tail_styles = str_arr(
+        &obj.get("tail_styles").cloned().unwrap_or(Value::Null),
+        &format!("{ctx}.tail_styles"),
+    )?;
+    let types = req_arr(obj, "types", ctx)?;
+    for (i, entry) in types.iter().enumerate() {
+        let ectx = format!("{ctx}.types[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        exact_fields(entry, &["name", "shape", "tail_default"], &ectx)?;
+        req_str(entry, "name", &ectx)?;
+        req_str(entry, "shape", &ectx)?;
+        let tail_default = req_str(entry, "tail_default", &ectx)?;
+        if !tail_styles.iter().any(|s| s == tail_default) {
+            return Err(BdrError::field(format!(
+                "{ectx}: tail_default `{tail_default}` is not an admitted tail style (admitted: {})",
+                tail_styles.join(", ")
+            )));
+        }
+    }
+    let sfx = req_obj(obj, "sfx", ctx)?;
+    exact_fields(sfx, &["name", "law"], &format!("{ctx}.sfx"))?;
+    req_str(sfx, "name", &format!("{ctx}.sfx"))?;
+    req_str(sfx, "law", &format!("{ctx}.sfx"))?;
+    req_str(obj, "fit_law", ctx)?;
+    str_arr(
+        &obj.get("named_errors").cloned().unwrap_or(Value::Null),
+        &format!("{ctx}.named_errors"),
+    )?;
+    Ok(())
+}
+
+/// A manga page spec: an instance against the enrolled
+/// page-spec structure, carrying the spec document
+/// verbatim under `spec`. The relational pass checks
+/// every field the spec uses against the structure's
+/// admitted vocabulary.
+fn validate_manga_page_spec(document: &Value) -> BdrResult<()> {
+    let ctx = "manga-page-spec";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "base_template",
+            "spec",
+        ],
+        ctx,
+    )?;
+    read_base_template(document, ctx, "manga-template/1")?;
+    let spec = req_obj(obj, "spec", ctx)?;
+    req_str(spec, "title", &format!("{ctx}.spec"))?;
+    req_str(spec, "reading_direction", &format!("{ctx}.spec"))?;
+    req_arr(spec, "rows", &format!("{ctx}.spec"))?;
+    Ok(())
 }
 
 fn validate_expression_adaptation(document: &Value) -> BdrResult<()> {
@@ -2029,6 +2208,112 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
             }
             Ok(())
         }
+        "manga-page-spec/1" => {
+            // The manga relational pass: every field the
+            // spec uses must be admitted by the enrolled
+            // page-spec structure's vocabulary, and the
+            // reading direction must be one it admits.
+            let ctx = "manga-page-spec";
+            let admitted = |field: &str| -> Vec<String> {
+                base.get(field)
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let check_keys = |obj: &Map<String, Value>,
+                              fields: &[String],
+                              where_: &str|
+             -> BdrResult<()> {
+                for key in obj.keys() {
+                    if !fields.iter().any(|f| f == key) {
+                        return Err(BdrError::field(format!(
+                            "{ctx}: {where_}: unknown field `{key}` (not admitted by the manga structure)"
+                        )));
+                    }
+                }
+                Ok(())
+            };
+            let spec = document
+                .get("spec")
+                .and_then(Value::as_object)
+                .expect("intrinsic pass checked spec");
+            check_keys(spec, &admitted("top_level_fields"), "spec")?;
+            let directions = admitted("reading_directions");
+            let direction = spec
+                .get("reading_direction")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !directions.iter().any(|d| d == direction) {
+                return Err(BdrError::field(format!(
+                    "{ctx}: reading_direction `{direction}` is not admitted by the manga structure (admitted: {})",
+                    directions.join(", ")
+                )));
+            }
+            if let Some(page) = spec.get("page").and_then(Value::as_object) {
+                check_keys(page, &admitted("page_fields"), "spec.page")?;
+                if let Some(bw) = page.get("bw").and_then(Value::as_object) {
+                    check_keys(bw, &admitted("bw_fields"), "spec.page.bw")?;
+                }
+            }
+            if let Some(font) = spec.get("font").and_then(Value::as_object) {
+                check_keys(font, &admitted("font_fields"), "spec.font")?;
+            }
+            if let Some(bw) = spec.get("bw").and_then(Value::as_object) {
+                check_keys(bw, &admitted("bw_fields"), "spec.bw")?;
+            }
+            let row_fields = admitted("row_fields");
+            let panel_fields = admitted("panel_fields");
+            let art_fields = admitted("art_fields");
+            let tone_fields = admitted("tone_fields");
+            let balloon_fields = admitted("balloon_fields");
+            let gen_fields = admitted("gen_fields");
+            let bw_fields = admitted("bw_fields");
+            let rows = spec
+                .get("rows")
+                .and_then(Value::as_array)
+                .expect("intrinsic pass checked rows");
+            for (ri, row) in rows.iter().enumerate() {
+                let row = row.as_object().expect("spec rows are objects");
+                check_keys(row, &row_fields, &format!("spec.rows[{ri}]"))?;
+                let panels = row
+                    .get("panels")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                for (pi, panel) in panels.iter().enumerate() {
+                    let panel = panel.as_object().expect("spec panels are objects");
+                    let pctx = format!("spec.rows[{ri}].panels[{pi}]");
+                    check_keys(panel, &panel_fields, &pctx)?;
+                    if let Some(art) = panel.get("art").and_then(Value::as_object) {
+                        check_keys(art, &art_fields, &format!("{pctx}.art"))?;
+                    }
+                    if let Some(tone) = panel.get("tone").and_then(Value::as_object) {
+                        check_keys(tone, &tone_fields, &format!("{pctx}.tone"))?;
+                    }
+                    if let Some(gen_block) = panel.get("gen").and_then(Value::as_object) {
+                        check_keys(gen_block, &gen_fields, &format!("{pctx}.gen"))?;
+                    }
+                    if let Some(bw) = panel.get("bw").and_then(Value::as_object) {
+                        check_keys(bw, &bw_fields, &format!("{pctx}.bw"))?;
+                    }
+                    if let Some(balloons) = panel.get("balloons").and_then(Value::as_array) {
+                        for (bi, balloon) in balloons.iter().enumerate() {
+                            let balloon = balloon.as_object().expect("spec balloons are objects");
+                            check_keys(
+                                balloon,
+                                &balloon_fields,
+                                &format!("{pctx}.balloons[{bi}]"),
+                            )?;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
         other => Err(BdrError::format(format!(
             "`{other}` is not an instance format"
         ))),
@@ -2053,6 +2338,9 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "cookbook/1" => validate_cookbook(document)?,
         "link-record/1" => validate_link_record(document)?,
         "skill-record/1" => validate_skill_record(document)?,
+        "manga-template/1" => validate_manga_structure(document)?,
+        "balloon-template/1" => validate_balloon_structure(document)?,
+        "manga-page-spec/1" => validate_manga_page_spec(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"

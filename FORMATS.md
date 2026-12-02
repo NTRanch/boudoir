@@ -332,3 +332,57 @@ enrolment references, never resolved against the catalogue — and
 `body` is the skill document verbatim. `skill_get` serves the
 record as data; inclusion in the catalogue does not by itself
 promote a document to trusted or installed status in any client.
+
+## The manga family
+
+The manga family's templates are the manga pipeline's
+(`local-manga-pages`: spec → art → composed page) reusable
+artefacts, enrolled under the template-home ruling (Owner,
+2026-12-01). The pipeline procedure itself stays in the skill;
+the catalogue holds the structures it authors against and the
+specs it has admitted.
+
+### `manga-template/1` — the page-spec structure
+
+`{format, id, version, provenance, top_level_fields[],
+page_fields[], font_fields[], row_fields[], panel_fields[],
+art_fields[], tone_fields[], balloon_fields[], gen_fields[],
+bw_fields[], reading_directions[], layout_forms[{name, rule}],
+devices[{name, rule}], composition_law, source_law}`. The field
+lists are the admitted vocabulary of a page spec: every block a
+spec may carry (page, font, row, panel, art, tone, balloon,
+gen, and the `bw` conversion-parameter block) with its admitted
+fields, censused from the pipeline of record and the admitted
+pilot spec. `layout_forms` and `devices` carry the corpus
+devices (splash-dominant layout, speaker colour channels,
+system-exposition box, heart-mark punctuation, variant-frame
+set, cover-colour reservation) as named forms with their
+rules. `composition_law` states the pipeline's determinism:
+same spec plus same art gives a byte-identical page.
+
+### `balloon-template/1` — the lettering structure
+
+`{format, id, version, provenance, types[{name, shape,
+tail_default}], tail_styles[], sfx{name, law}, fit_law,
+named_errors[]}`. The lettering engine's balloon types
+(speech, thought, narration, internal, shout) with their
+shapes, the admitted tail styles, and the geometry fit law:
+text is fitted by shape geometry and fails closed with a
+named error (`TextFitError`, `UnknownBalloonType`,
+`UnknownBalloonKind`, `UnknownTailStyle`) — never a silent
+overflow. A type's `tail_default` must be one of the admitted
+tail styles; a tail is drawn only when the balloon carries
+`tail_to`. `sfx` is a separate kind: free sound-effect text,
+not a balloon.
+
+### `manga-page-spec/1` — a page spec (instance)
+
+`{format, id, version, provenance, base_template{id, format,
+sha256}, spec}`. An instance kind against the enrolled
+page-spec structure, carrying the spec document verbatim
+under `spec`. The relational pass checks every field the
+spec uses — top level, page, font, rows, panels, and the
+nested art/tone/balloon/gen/bw blocks — against the
+structure's admitted vocabulary, and the spec's
+`reading_direction` against the admitted directions; an
+unadmitted field refuses by name (`BDR-FIELD`).

@@ -58,7 +58,7 @@ use crate::garment;
 use crate::native;
 
 pub const MANIFEST_FORMAT: &str = "boudoir-catalogue/1";
-pub const FAMILIES: [&str; 9] = [
+pub const FAMILIES: [&str; 10] = [
     "clothing",
     "clothing-build",
     "expression",
@@ -68,6 +68,7 @@ pub const FAMILIES: [&str; 9] = [
     "drama",
     "cookbook",
     "skill",
+    "manga",
 ];
 
 #[derive(Debug, Clone, PartialEq)]

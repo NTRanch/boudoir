@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(166));
+    assert_eq!(census["checked"], json!(169));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -147,7 +147,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(166));
+    assert_eq!(a["count"], json!(169));
 }
 
 #[test]
@@ -932,6 +932,91 @@ fn drama_structure_with_retired_id_refused() {
     assert!(
         err.message.contains("100"),
         "refusal names the id: {}",
+        err.message
+    );
+}
+
+#[test]
+fn manga_page_spec_enrols_against_structure() {
+    // A page spec enrols as an instance against the
+    // enrolled manga page-spec structure: every field
+    // it uses is admitted by the structure's vocabulary.
+    let mut document = shipped_doc("pilot-page-spec");
+    document
+        .as_object_mut()
+        .expect("object")
+        .insert("id".into(), json!("gate-manga-spec"));
+    let (_dir, out) = enrol_into_scratch("manga-spec-ok", document, "nsfw");
+    let enrolled = out.expect("page spec enrols against its structure");
+    assert_eq!(enrolled["status"], json!("enrolled"));
+}
+
+#[test]
+fn manga_unenrolled_structure_refused() {
+    // CONTROL: a page spec enrols only against an
+    // already-enrolled structure. Into a fresh, empty
+    // catalogue the base is absent and refuses by name.
+    let dir = temp_dir("manga-no-structure");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let document = shipped_doc("pilot-page-spec");
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": document,
+            "content_label": "nsfw",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("unenrolled structure must refuse");
+    assert_eq!(err.code, "BDR-NOTFOUND", "got: {}", err.message);
+    assert!(
+        err.message.contains("manga-page-structure"),
+        "refusal names the structure: {}",
+        err.message
+    );
+}
+
+#[test]
+fn manga_unadmitted_field_refused() {
+    // CONTROL: a page spec carrying a field the
+    // structure does not admit refuses by name
+    // (BDR-FIELD) in the relational pass.
+    let mut document = shipped_doc("pilot-page-spec");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-manga-bogus"));
+    obj["spec"]
+        .as_object_mut()
+        .expect("spec object")
+        .insert("bogus_field".into(), json!(1));
+    let (_dir, out) = enrol_into_scratch("manga-bogus-field", document, "nsfw");
+    let err = out.expect_err("unadmitted field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus_field"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn balloon_tail_default_must_be_admitted() {
+    // CONTROL: a balloon type whose default tail is
+    // not one of the admitted tail styles refuses by
+    // name (BDR-FIELD) in the intrinsic pass.
+    let mut document = shipped_doc("manga-balloon-lettering");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-balloon-bad-tail"));
+    obj["types"][0]
+        .as_object_mut()
+        .expect("type object")
+        .insert("tail_default".into(), json!("spiral"));
+    let (_dir, out) = enrol_into_scratch("balloon-bad-tail", document, "nsfw");
+    let err = out.expect_err("unadmitted tail default must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("spiral"),
+        "refusal names the style: {}",
         err.message
     );
 }

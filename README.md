@@ -81,6 +81,26 @@ cookbook surface home into boudoir instead of a separate server:
   the body, served as data. Inclusion in the catalogue does not by
   itself promote a skill to trusted or installed status anywhere.
 
+## Manga family (0.5.0)
+
+The manga enrolment (Owner ruling 2026-12-01 — boudoir is the
+template home; the manga pipeline's templatable artefacts enrol
+here) adds three kinds:
+
+- **manga** — the page-spec structure (`manga-template/1`: the
+  field vocabulary a page spec is authored against, the layout
+  forms and corpus devices, and the composition law), the
+  lettering structure (`balloon-template/1`: balloon types,
+  tail styles, the geometry fit law, and the named lettering
+  errors), and page specs (`manga-page-spec/1`, an instance kind
+  against the enrolled structure, carrying the spec verbatim;
+  the relational pass checks every field the spec uses against
+  the structure's admitted vocabulary). The pipeline procedure
+  itself stays in the `local-manga-pages` skill; the catalogue
+  holds the structures it authors against and the specs it has
+  admitted — first citizen: the pilot page spec (Alma, "First
+  Light at the Creamery").
+
 Formats are specified in [FORMATS.md](FORMATS.md); the clothing
 family's own spec of record is the garment programme's FORMAT.md.
 
@@ -128,7 +148,7 @@ family law, census-with-rollback) is identical on both faces.
 
 ## Versioning
 
-Development register: **0.4.0** (two-register versioning — the
+Development register: **0.5.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 
 ## License
