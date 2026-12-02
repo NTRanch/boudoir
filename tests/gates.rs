@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(195));
+    assert_eq!(census["checked"], json!(213));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -253,7 +253,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(195));
+    assert_eq!(a["count"], json!(213));
 }
 
 #[test]
