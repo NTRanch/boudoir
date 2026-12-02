@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/hero-boudoir-sable.png" alt="Boudoir — Sable, boudoir's guide" width="100%">
+</p>
+
 # Boudoir
 
 The NTRanch **NSFW template registry and resolution server** — wannier's
@@ -13,7 +17,10 @@ workflow, record, date), and a **Bloch content label** (`nsfw` /
 NTRanch-side; NSFW-pure content lives here and never crosses to
 qompassai.
 
-## Tools
+<div align="center">
+
+<details>
+<summary><strong>Tools</strong></summary>
 
 | Tool | What it does |
 | --- | --- |
@@ -28,7 +35,10 @@ qompassai.
 | `skill_get` | Fetch one skill record: title, trigger/scope summary, dependencies, and the document body, served as data. |
 | `link_catalog` | The cross-server link map: every enrolled link record, freeze-verified; optional `kind` filter. Descriptive only — a link grants no authority. |
 
-## Families (V1)
+</details>
+
+<details>
+<summary><strong>Families (V1)</strong></summary>
 
 - **clothing** — the garment/hair template catalogue (78 templates:
   the generic undergarment library + the torogao cast's outfits and
@@ -62,7 +72,10 @@ ladder, and the keeper-portrait extraction sheet — all in flight at
 harvest time. They enrol on landing through `template_enrol`; nothing
 about their content is invented here.
 
-## Cookbook surface (0.4.0)
+</details>
+
+<details>
+<summary><strong>Cookbook surface (0.4.0)</strong></summary>
 
 The cookbook fold (Owner ruling 2026-12-01) brings the wannier-style
 cookbook surface home into boudoir instead of a separate server:
@@ -81,7 +94,10 @@ cookbook surface home into boudoir instead of a separate server:
   the body, served as data. Inclusion in the catalogue does not by
   itself promote a skill to trusted or installed status anywhere.
 
-## Manga family (0.5.0)
+</details>
+
+<details>
+<summary><strong>Manga family (0.5.0)</strong></summary>
 
 The manga enrolment (Owner ruling 2026-12-01 — boudoir is the
 template home; the manga pipeline's templatable artefacts enrol
@@ -101,7 +117,10 @@ here) adds three kinds:
   admitted — first citizen: the pilot page spec (Alma, "First
   Light at the Creamery").
 
-## Game-pattern family (0.6.0)
+</details>
+
+<details>
+<summary><strong>Game-pattern family (0.6.0)</strong></summary>
 
 The AGW enrolment (Adult Games Week review 2026-12-01, phase-3
 lane P3-1) adds one kind:
@@ -119,7 +138,10 @@ lane P3-1) adds one kind:
   estate's defaults): flavour-vector cooking and the
   defeat-independent gallery unlock policy.
 
-## Kotama-style family (0.7.0)
+</details>
+
+<details>
+<summary><strong>Kotama-style family (0.7.0)</strong></summary>
 
 - **kotama-style** — the Kotama-style register's structures:
   `kotama-style-spec/1` (the six register axes as field
@@ -133,7 +155,10 @@ lane P3-1) adds one kind:
 Formats are specified in [FORMATS.md](FORMATS.md); the clothing
 family's own spec of record is the garment programme's FORMAT.md.
 
-## Bloch label set (0.8.0)
+</details>
+
+<details>
+<summary><strong>Bloch label set (0.8.0)</strong></summary>
 
 The closed Bloch label set gained a third word, `sfw`, by Owner
 ruling (2026-12-02): boudoir can now record an SFW enrolment as
@@ -146,7 +171,10 @@ were re-labelled `sfw`. The set stays closed: `nsfw` |
 document or freeze changed (labels are manifest metadata, not
 document content).
 
-## Running
+</details>
+
+<details>
+<summary><strong>Running</strong></summary>
 
 ```
 boudoir [--home <dir>] [--catalogue <dir>]
@@ -188,11 +216,21 @@ family law, census-with-rollback) is identical on both faces.
 > may survive in a mirror's `target/` directory. Do not run it;
 > enrol through `template_enrol` or `boudoir-enrol`.
 
-## Versioning
+</details>
+
+<details>
+<summary><strong>Versioning</strong></summary>
 
 Development register: **0.8.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 
-## License
+</details>
+
+<details>
+<summary><strong>License</strong></summary>
 
 Apache-2.0.
+
+</details>
+
+</div>
