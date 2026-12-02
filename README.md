@@ -9,7 +9,7 @@ mirrors that discipline on the registry side: a governed catalogue of
 field-strict canonical-JSON templates, each carrying a **freeze hash**
 (SHA-256 of its canonical bytes), **manifest-grade provenance** (source
 workflow, record, date), and a **Bloch content label** (`nsfw` /
-`nsfw-pure`). Bloch law is the founding constraint: boudoir is
+`nsfw-pure` / `sfw`). Bloch law is the founding constraint: boudoir is
 NTRanch-side; NSFW-pure content lives here and never crosses to
 qompassai.
 
@@ -133,6 +133,19 @@ lane P3-1) adds one kind:
 Formats are specified in [FORMATS.md](FORMATS.md); the clothing
 family's own spec of record is the garment programme's FORMAT.md.
 
+## Bloch label set (0.8.0)
+
+The closed Bloch label set gained a third word, `sfw`, by Owner
+ruling (2026-12-02): boudoir can now record an SFW enrolment as
+what it is. In the same landing, the 26 game-pattern mechanisms
+harvested by the AGW review — plainly-SFW mechanisms the
+two-word set forced under `nsfw` at their 0.6.0 enrolment —
+were re-labelled `sfw`. The set stays closed: `nsfw` |
+`nsfw-pure` | `sfw`, and any other label still refuses by name
+(`BDR-LABEL`). Catalogue count unchanged at 215; no template
+document or freeze changed (labels are manifest metadata, not
+document content).
+
 ## Running
 
 ```
@@ -154,7 +167,7 @@ typed `-32022` error naming 2026-07-28 as the one supported version.
 
 ```
 boudoir-enrol --catalogue <dir> --document <file.json> \
-    --content-label <nsfw|nsfw-pure> --provenance <file.json>
+    --content-label <nsfw|nsfw-pure|sfw> --provenance <file.json>
 ```
 
 Every argument is required and named by the caller — in particular
@@ -177,7 +190,7 @@ family law, census-with-rollback) is identical on both faces.
 
 ## Versioning
 
-Development register: **0.7.0** (two-register versioning — the
+Development register: **0.8.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 
 ## License

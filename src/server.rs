@@ -103,7 +103,7 @@ fn tool_definitions() -> Vec<Tool> {
         ),
         (
             "template_enrol",
-            "Governed enrolment: validate a template document, compute its freeze hash, and enter it in the catalogue. Requires manifest-grade provenance (source_workflow, record, date) and a Bloch content label (nsfw | nsfw-pure); an unprovenanced template is refused by name (BDR-PROVENANCE). A pending slot of the same id and family is fulfilled by the enrolment.",
+            "Governed enrolment: validate a template document, compute its freeze hash, and enter it in the catalogue. Requires manifest-grade provenance (source_workflow, record, date) and a Bloch content label (nsfw | nsfw-pure | sfw); an unprovenanced template is refused by name (BDR-PROVENANCE). A pending slot of the same id and family is fulfilled by the enrolment.",
             schema(
                 &[
                     ("document", o()),

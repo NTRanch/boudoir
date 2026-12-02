@@ -57,7 +57,7 @@ boudoir-enrol — enrol one template document into a boudoir catalogue
 
 USAGE:
     boudoir-enrol --catalogue <dir> --document <file.json> \\
-        --content-label <nsfw|nsfw-pure> --provenance <file.json>
+        --content-label <nsfw|nsfw-pure|sfw> --provenance <file.json>
 
 ARGUMENTS:
     --catalogue <dir>        Catalogue directory to enrol into.
@@ -66,9 +66,9 @@ ARGUMENTS:
                              the live catalogue implicitly.
     --document <file.json>   The template document to enrol (a
                              JSON object, exactly as authored).
-    --content-label <label>  Bloch content label: `nsfw` or
-                             `nsfw-pure` (the closed set; anything
-                             else refuses BDR-LABEL).
+    --content-label <label>  Bloch content label: `nsfw`,
+                             `nsfw-pure`, or `sfw` (the closed
+                             set; anything else refuses BDR-LABEL).
     --provenance <file.json> Manifest-grade provenance object
                              (source_workflow, record, date).
 

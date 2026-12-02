@@ -158,13 +158,13 @@ fn game_pattern_enrols_and_reads_back() {
 }
 
 #[test]
-fn planted_game_pattern_sfw_label_refused() {
-    // CONTROL: the Bloch label set is closed (`nsfw` |
-    // `nsfw-pure`); an `sfw` label on a game-pattern
-    // enrolment refuses by name (BDR-LABEL).
+fn game_pattern_sfw_label_enrols() {
+    // The Bloch label set gained `sfw` by Owner ruling
+    // (2026-12-02); a game-pattern enrolment under `sfw`
+    // succeeds, and the entry carries the `sfw` label.
     let dir = temp_dir("gamepattern-sfw");
     let mut store = Store::open(&dir).expect("fresh store");
-    let err = call(
+    let out = call(
         &mut store,
         "template_enrol",
         json!({
@@ -173,7 +173,35 @@ fn planted_game_pattern_sfw_label_refused() {
             "provenance": good_provenance()
         }),
     )
-    .expect_err("sfw label must be refused");
+    .expect("sfw enrolment must succeed");
+    assert_eq!(out["family"], json!("game-pattern"));
+    let list = call(&mut store, "catalogue_list", json!({})).expect("list");
+    let entry = list["entries"]
+        .as_array()
+        .expect("entries array")
+        .iter()
+        .find(|e| e["id"] == json!("gate-game-pattern"))
+        .expect("enrolled entry listed");
+    assert_eq!(entry["content_label"], json!("sfw"));
+}
+
+#[test]
+fn planted_game_pattern_bogus_label_refused() {
+    // CONTROL: the Bloch label set stays closed (`nsfw` |
+    // `nsfw-pure` | `sfw`); a label outside the set on a
+    // game-pattern enrolment refuses by name (BDR-LABEL).
+    let dir = temp_dir("gamepattern-bogus");
+    let mut store = Store::open(&dir).expect("fresh store");
+    let err = call(
+        &mut store,
+        "template_enrol",
+        json!({
+            "document": game_pattern_document(),
+            "content_label": "bogus",
+            "provenance": good_provenance()
+        }),
+    )
+    .expect_err("bogus label must be refused");
     assert_eq!(err.code, "BDR-LABEL", "got: {}", err.message);
 }
 

@@ -22,7 +22,8 @@ provenance is refused by name (`BDR-PROVENANCE`).
 provenance, pending_source}`. Enrolled entries carry `path` +
 `sha256`; pending entries carry `path: null`, `sha256: null`, and a
 `pending_source` naming the exact source that will fulfil the slot.
-`content_label` is a Bloch label: `nsfw` | `nsfw-pure`.
+`content_label` is a Bloch label: `nsfw` | `nsfw-pure` | `sfw`
+(the closed set; `sfw` added by Owner ruling, 2026-12-02).
 
 ## Clothing family — `garment-template/1`, `hair-template/1`
 
@@ -402,8 +403,11 @@ code from the source game. `origin_lane` must be
 refuses by name (`BDR-FIELD`). `adoption` is `candidate` (a
 harvested mechanism, available for use) or `adopted` (ruled a
 default — a pattern card other work follows). Labels follow
-boudoir's closed set: format entries file under `nsfw` by
-family precedent, whatever the mechanism's own content.
+boudoir's closed set. At enrolment (0.6.0) the set held only
+`nsfw` | `nsfw-pure`, so all 26 mechanisms filed under `nsfw`
+whatever their own content; by Owner ruling (2026-12-02) the
+set gained `sfw` and the 26 — plainly-SFW mechanisms — were
+re-labelled `sfw` (0.8.0).
 
 ## The kotama-style family
 

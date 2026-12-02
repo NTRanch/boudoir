@@ -9,7 +9,7 @@
 //!   the manifest on every read. A tampered document is a
 //!   refusal (`BDR-FREEZE`), never a warning.
 //! - Enrolment requires manifest-grade provenance and a
-//!   Bloch content label (`nsfw` | `nsfw-pure`); an
+//!   Bloch content label (`nsfw` | `nsfw-pure` | `sfw`); an
 //!   unprovenanced template is refused by name
 //!   (`BDR-PROVENANCE`).
 //! - A pending entry is a named slot for a source that
@@ -679,9 +679,9 @@ impl Store {
         content_label: &str,
         provenance: &Value,
     ) -> BdrResult<EnrolOutcome> {
-        if !["nsfw", "nsfw-pure"].contains(&content_label) {
+        if !["nsfw", "nsfw-pure", "sfw"].contains(&content_label) {
             return Err(BdrError::label(format!(
-                "content_label must be `nsfw` or `nsfw-pure`, got `{content_label}`"
+                "content_label must be `nsfw`, `nsfw-pure`, or `sfw`, got `{content_label}`"
             )));
         }
         native::read_provenance(provenance, "enrolment")?;

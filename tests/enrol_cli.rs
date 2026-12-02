@@ -191,15 +191,41 @@ fn cli_missing_catalogue_argument_refused_by_name() {
 fn cli_wrong_label_refused_bdr_label() {
     // The BDR-LABEL posture the MCP face enforces (V3's
     // planted control) holds identically through the CLI:
-    // `sfw` is outside boudoir's closed label set.
+    // a label outside boudoir's closed set (`nsfw` |
+    // `nsfw-pure` | `sfw`) refuses.
     let seat = seat("label");
-    let output = run_enrol(&seat, "sfw");
+    let output = run_enrol(&seat, "bogus");
     assert!(!output.status.success(), "wrong-label enrolment must fail");
     assert!(
         stderr_of(&output).contains("BDR-LABEL"),
         "refusal names BDR-LABEL, got: {}",
         stderr_of(&output)
     );
+    let _ = fs::remove_dir_all(&seat.dir);
+}
+
+#[test]
+fn cli_sfw_label_enrols() {
+    // The label set gained `sfw` by Owner ruling
+    // (2026-12-02); the CLI face enrols under it and the
+    // entry carries the `sfw` label.
+    let seat = seat("sfw");
+    let output = run_enrol(&seat, "sfw");
+    assert!(
+        output.status.success(),
+        "sfw enrolment must succeed: {}",
+        stderr_of(&output)
+    );
+    let outcome: Value =
+        serde_json::from_slice(&output.stdout).expect("stdout is the verb's result object");
+    assert_eq!(outcome["id"], json!("cli-gate-expression"));
+    let store = Store::open(&seat.catalogue).expect("scratch reopens");
+    let entry = store
+        .entries()
+        .iter()
+        .find(|e| e.id == "cli-gate-expression")
+        .expect("entry recorded");
+    assert_eq!(entry.content_label, "sfw");
     let _ = fs::remove_dir_all(&seat.dir);
 }
 
