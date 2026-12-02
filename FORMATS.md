@@ -65,6 +65,53 @@ and the builder's constants document, frozen verbatim — their
 manifest freezes are the builder's own freezes. Built garment GLBs
 do **not** enrol (artefacts, not templates).
 
+## Clothing behaviour — `garment-behaviour/1`
+
+The cloth behaviour spec (animation quality-gap programme,
+Lane GC, item C1; landed 2026-12-02). A behaviour document
+classifies one enrolled `garment-template/1` — a garment-level
+`default` plus optional per-panel overrides — into the crate's
+behaviour vocabulary, exactly one class per panel:
+
+- `rigid` — no deformation; the panel follows a single named
+  `anchor_joint`. No correctives, no bake.
+- `fitted-flex` — bone-follow skinning (the builder's W-5
+  transfer) plus zero or more corrective morph channels
+  authored like `Fac_` channels: `{channel, driver_joint,
+  angle_lo_deg, angle_hi_deg}`, ramping 0 → 1 over the range.
+- `loose` — motion from a deterministic authoring-time
+  simulation baked to frozen data; the document carries the
+  bake's identity `{source, artefact_sha256, frame_start,
+  frame_end, channels[]}`. Simulation is authoring-time only;
+  the shipped artefact is the frozen bake (D-1397). A loose
+  panel with no bake identity refuses.
+
+The optional `material` block is the C2 sheen/gloss parity
+surface: `{treatment: "toon-gloss/1", sheen: {color[3],
+roughness}, gloss_roughness, base_colors?}` in glTF terms (a
+`KHR_materials_sheen` layer over a toon base). `base_colors`
+(material name → linear RGB) exists for built GLBs whose stub
+materials carry no base colour of their own; it is
+presentation data for a treatment applier, never a canon
+source. The builder
+does not yet consume the block when lofting — built GLB
+materials are name-only PBR stubs today — so the block is the
+spec the material-parity tranche builds against, validated
+here so no document can promise a treatment in undefined
+terms.
+
+Executing law: the `garment-build` crate's behaviour reader
+(`crates/garment-build/src/behaviour.rs`), CLI surface
+`garment-build behaviour --doc <file> [--freeze <hex>]`.
+Refusals: wrong format `GWB-INPUT-KIND`; class/route
+violations `GWB-BEHAVIOUR` naming the panel and the number;
+freeze discipline is the family's (dialect A or B, verified by
+the crate's `verify_freeze`). Identity by `id`; the document
+names its template by the template's `id`. Classifications of
+record ship as crate fixtures (`prima-behaviour.json`,
+`wrenna-behaviour.json` — the cast's two admitted fitted
+outfits; unadmitted panels carry no behaviour claim).
+
 ## `expression-template/1`
 
 `{format, id, version, provenance, panel, relations[]}`. Each

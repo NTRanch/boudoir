@@ -32,6 +32,12 @@
 //!   torogao-garment's reader, plus the E2E-4 GTM-STATION-BIND
 //!   law boudoir's copy carries). Boudoir's module is now a
 //!   re-export of this one: one implementation, in the crate.
+//! - `behaviour`: the `garment-behaviour/1` cloth behaviour
+//!   spec (Lane GC, 2026-12-02) — per-garment behaviour class
+//!   (rigid / fitted-flex / loose) with the deformation route
+//!   per class, plus the `toon-gloss/1` material treatment
+//!   block (C2). Spec of record: this repo's FORMATS.md,
+//!   "Clothing behaviour — `garment-behaviour/1`".
 //! - `dialect_b`: the garment crates' native canonical writer
 //!   (C `%.18g` floats, `/` escaped), vendored from
 //!   torogao-garment's canonical module; dialect-B documents
@@ -45,6 +51,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod behaviour;
 pub mod body;
 pub mod build;
 pub mod canonical;

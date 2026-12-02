@@ -6,6 +6,8 @@
 //!           garment-fit-report/1 in an output directory
 //!   verify  a built GLB against its fit report
 //!   hash    a JSON document's freeze (dialect A or B)
+//!   behaviour  verify + summarise a garment-behaviour/1
+//!           document (the cloth behaviour spec, Lane GC C1)
 //!
 //! Inputs are always verified: the resolved document and the
 //! body document against their freezes of record, the body
@@ -39,13 +41,14 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> GwbResult<()> {
     let (cmd, rest) = args
         .split_first()
-        .ok_or_else(|| GwbError::field("usage: garment-build <draft|build|verify|hash> [options]".into()))?;
+        .ok_or_else(|| GwbError::field("usage: garment-build <draft|build|verify|hash|behaviour> [options]".into()))?;
     let opts = parse_opts(rest);
     match cmd.as_str() {
         "draft" => cmd_draft(&opts),
         "build" => cmd_build(&opts),
         "verify" => cmd_verify(&opts),
         "hash" => cmd_hash(&opts),
+        "behaviour" => cmd_behaviour(&opts),
         other => Err(GwbError::field(format!("unknown subcommand `{other}`"))),
     }
 }
@@ -322,6 +325,51 @@ fn cmd_verify(opts: &HashMap<String, String>) -> GwbResult<()> {
     println!("verify: report freeze matches GLB manifest extras");
     println!("verify: meshes {meshes}, skins {skins}");
     println!("verify: glb sha256 {}", sha256_hex(&bytes));
+    Ok(())
+}
+
+fn cmd_behaviour(opts: &HashMap<String, String>) -> GwbResult<()> {
+    let text = read_text(&req(opts, "doc")?)?;
+    let loaded = match opts.get("freeze") {
+        Some(f) => verify_freeze(&text, f, "behaviour document")?,
+        None => load_unpinned(&text)?,
+    };
+    let doc = garment_build::behaviour::BehaviourDoc::parse(loaded)?;
+    println!("behaviour: {} (template {})", doc.id, doc.template_id);
+    println!("behaviour: freeze {} (dialect {})", doc.loaded.freeze, doc.loaded.dialect);
+    println!(
+        "behaviour: default class {} ({} correctives)",
+        doc.default.class.as_str(),
+        doc.default.correctives.len()
+    );
+    for p in &doc.panels {
+        let route = match p.class {
+            garment_build::behaviour::BehaviourClass::Rigid => {
+                format!("anchor {}", p.anchor_joint.as_deref().unwrap_or("?"))
+            }
+            garment_build::behaviour::BehaviourClass::FittedFlex => {
+                format!("{} correctives", p.correctives.len())
+            }
+            garment_build::behaviour::BehaviourClass::Loose => match &p.bake {
+                Some(b) => format!(
+                    "bake {} frames {}..{} ({} channels)",
+                    b.source,
+                    b.frame_start,
+                    b.frame_end,
+                    b.channels.len()
+                ),
+                None => "bake ?".to_string(),
+            },
+        };
+        println!("behaviour: panel {} -> {} ({route})", p.panel, p.class.as_str());
+    }
+    match &doc.material {
+        Some(m) => println!(
+            "behaviour: material {} sheen {:?}@{:.3} gloss_roughness {:.3}",
+            m.treatment, m.sheen_color, m.sheen_roughness, m.gloss_roughness
+        ),
+        None => println!("behaviour: material (none declared)"),
+    }
     Ok(())
 }
 
