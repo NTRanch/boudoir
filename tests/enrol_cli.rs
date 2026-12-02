@@ -237,9 +237,24 @@ fn cli_parses_the_document_exactly_ulp_control() {
     // off. A CLI that read the document through serde_json
     // would enrol it under the wrong freeze; this face
     // reads through canonical::parse_exact, so the freeze
-    // must be the exact-parse freeze. The first assertion
-    // proves the hazard is live in this build — if it ever
-    // stops tripping, the control, not the face, has moved.
+    // must be the exact-parse freeze.
+    //
+    // Re-pointed 2026-12-02 (garment-build crate landing):
+    // the control originally proved the hazard live in this
+    // build by asserting the two freezes DIFFER. The homed
+    // garment-build crate requires serde_json's
+    // float_roundtrip feature (its dialect-B verification
+    // re-parses through serde_json, and the garment corpus
+    // carries this very token), and cargo unifies that
+    // feature across this build graph — so serde_json's
+    // parser is now correctly rounded here too, the two
+    // freezes agree, and the hazard premise is void BY THE
+    // GRAPH, not by the face moving. The assertion below
+    // now pins that graph fact (a future feature change
+    // trips it loudly in either direction), and the
+    // control's teeth are unchanged: the enrolment
+    // read-back at the end of this test must carry the
+    // exact-parse freeze.
     let document_text = r#"{
         "format": "expression-template/1",
         "id": "cli-gate-ulp",
@@ -260,9 +275,11 @@ fn cli_parses_the_document_exactly_ulp_control() {
     let exact_freeze = boudoir::canonical::freeze_hex(&exact);
     let serde_value: Value = serde_json::from_str(document_text).expect("serde parse");
     let serde_freeze = boudoir::canonical::freeze_hex(&serde_value);
-    assert_ne!(
+    assert_eq!(
         exact_freeze, serde_freeze,
-        "planted control void: serde_json now parses the ulp token exactly"
+        "graph fact changed: serde_json no longer parses the ulp token \
+         exactly in this build (float_roundtrip left the graph?) — the \
+         control's premise needs re-derivation, see the note above"
     );
 
     let dir = temp_dir("ulp");

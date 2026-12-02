@@ -33,19 +33,28 @@ a measurement is exactly one of `const_m`, or `body: <quantity>` with
 exactly one of `scale` (0..=4) or `scale_param`, plus `offset_m`).
 Binding (`template_resolve`) is the programme's `resolve()` law:
 pure, deterministic, fail-closed with `GTM-*` refusals, emitting
-`resolved-garment/1` / `resolved-hair/1`. Boudoir's clothing reader
-is ported from torogao-garment (NTRanch-side) so the enrolled
-catalogue's own law executes here.
+`resolved-garment/1` / `resolved-hair/1`. The clothing reader lives
+in the garment-build crate homed in this repo (2026-12-02,
+`crates/garment-build/src/template.rs` — lineage: torogao-garment's
+reader, boudoir's port and its GTM-STATION-BIND law included);
+boudoir's module re-exports it, so the enrolled catalogue's own
+law executes here, from the crate.
 
 ## Clothing-build family — `garment-draft/1`, `garment-anchors/1`, `garment-fit-report/1`, `draft-constants/1`
 
 The G-W1 clothing foundry's document formats (design of record:
 `~/workspace/clothing-foundry-design-20261201/DESIGN.md` §5; enrolment
 record: `~/workspace/fleet-buildout-20261201/GARMENTS-RECORD.md`).
-The formats' executing law is the builder itself
-(`torogao-garment-build` / `lumen-garment-build` — two implementations
-pinned by cross-implementation hash agreement, gate T-G6); boudoir's
-reader (`src/buildfmt.rs`) is the registry law: field-strict at the
+The formats' executing law is the builder itself — since 2026-12-02
+the `garment-build` crate homed in this repo (`crates/garment-build`;
+the twin implementations in torogao/lumen remain pinned by
+cross-implementation hash agreement, gate T-G6); boudoir's reader
+(`src/buildfmt.rs`) is the registry law AND executes the crate's own
+readers beside it: the draft and anchors exemplars must parse under
+the crate's draft/anchors readers, and the constants exemplar must
+agree with the crate's embedded constants. `garment-fit-report/1`
+is the named exception — the builder carries no report reader, so
+the registry law remains its executing law. Field-strict at the
 top level, version pinned at 1, and identity by each format's own
 rule — `garment-draft/1` and `garment-anchors/1` carry `id`;
 `garment-fit-report/1` is identified by the resolved document it

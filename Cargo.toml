@@ -1,6 +1,6 @@
 [package]
 name = "boudoir"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Boudoir — NTRanch NSFW template registry and resolution MCP server: field-strict canonical-JSON templates with freeze hashes, manifest-grade provenance, and Bloch content labels for adult production workflows. Wannier's NSFW twin. Modern MCP era only (2026-07-28)."
@@ -17,6 +17,11 @@ rmcp = { version = "=3.8.0", default-features = false, features = ["server"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
+# The garment builder of record, homed in this repo (2026-12-02):
+# boudoir's templates are supported by this crate — the clothing
+# family's template law lives in it (src/garment.rs re-exports it)
+# and the clothing-build family's validation executes its readers.
+garment-build = { path = "crates/garment-build" }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync"] }
 
 [lints.clippy]

@@ -28,8 +28,9 @@ dependencies = [
 
 [[package]]
 name = "boudoir"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
+ "garment-build",
  "rmcp",
  "serde",
  "serde_json",
@@ -216,6 +217,15 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "garment-build"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

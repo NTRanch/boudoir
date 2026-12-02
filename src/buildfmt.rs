@@ -5,14 +5,27 @@
 //! §5; enrolment record:
 //! `~/workspace/fleet-buildout-20261201/GARMENTS-RECORD.md`).
 //!
-//! The formats' executing law is the builder itself
-//! (`torogao-garment-build` / `lumen-garment-build`, two
-//! implementations pinned by cross-implementation hash
-//! agreement, gate T-G6). Boudoir's reader is the registry
-//! law for the family: field-strict at the top level (every
-//! field the builder emits is named; unknown fields
-//! refuse), version pinned at 1, and each format's identity
-//! derived by its own rule:
+//! The formats' executing law is the builder itself —
+//! since 2026-12-02 the builder is homed in this repo as
+//! the `garment-build` crate (`crates/garment-build`), and
+//! this reader executes the crate's own document readers
+//! beside the registry law below, so an enrolled document
+//! is validated by the machinery that produced it:
+//! `garment-draft/1` must parse under the crate's draft
+//! reader, `garment-anchors/1` under the crate's anchors
+//! reader, and `draft-constants/1` must agree with the
+//! constants the crate carries embedded. One named
+//! exception: `garment-fit-report/1` — the builder carries
+//! no report document reader (its verify path checks a
+//! report's freeze against a built GLB's embedded extras),
+//! so the registry law below remains the fit report's
+//! executing law until the crate grows one.
+//!
+//! Boudoir's reader is the registry law for the family:
+//! field-strict at the top level (every field the builder
+//! emits is named; unknown fields refuse), version pinned
+//! at 1, and each format's identity derived by its own
+//! rule:
 //!
 //! - `garment-draft/1` and `garment-anchors/1` carry `id`;
 //! - `garment-fit-report/1` is identified by the resolved
@@ -109,7 +122,14 @@ pub fn validate(document: &Value) -> BdrResult<String> {
             version_1(document, &format)?;
             object_field(document, &format, "inputs")?;
             non_empty_array(document, &format, "panels")?;
-            id_field(document, &format)
+            let id = id_field(document, &format)?;
+            // The crate's own draft reader must accept the
+            // document: panels, rings, sewing, adjacencies,
+            // and station checks re-derived under builder law.
+            garment_build::draft::Draft::from_doc(document).map_err(|e| {
+                BdrError::field(format!("{format}: crate draft reader refused: {e}"))
+            })?;
+            Ok(id)
         }
         "garment-anchors/1" => {
             strict_fields(
@@ -123,9 +143,23 @@ pub fn validate(document: &Value) -> BdrResult<String> {
             // exemplar carries at least one panel entry.
             non_empty_array(document, &format, "panels")?;
             object_field(document, &format, "provenance")?;
-            id_field(document, &format)
+            let id = id_field(document, &format)?;
+            // The crate's own anchors reader must accept
+            // the document (panel station overrides under
+            // builder law).
+            let text = crate::canonical::to_canonical_json(document);
+            let loaded = garment_build::inputs::load_unpinned(&text).map_err(|e| {
+                BdrError::field(format!("{format}: crate load refused: {e}"))
+            })?;
+            garment_build::inputs::AnchorsDoc::parse(loaded).map_err(|e| {
+                BdrError::field(format!("{format}: crate anchors reader refused: {e}"))
+            })?;
+            Ok(id)
         }
         "garment-fit-report/1" => {
+            // Named exception (see module header): no crate
+            // reader exists for this format; the registry
+            // law in this arm is its executing law.
             strict_fields(
                 document,
                 &format,
@@ -185,6 +219,19 @@ pub fn validate(document: &Value) -> BdrResult<String> {
             version_1(document, &format)?;
             non_empty_array(document, &format, "aspect_keywords")?;
             object_field(document, &format, "scale_bisection")?;
+            // The enrolled constants must be the constants
+            // the crate itself carries embedded — the same
+            // document, under the builder's own freeze.
+            let embedded = garment_build::inputs::load_constants().map_err(|e| {
+                BdrError::field(format!("{format}: crate constants unreadable: {e}"))
+            })?;
+            let doc_freeze = garment_build::canonical::freeze_a(document);
+            if doc_freeze != embedded.freeze {
+                return Err(BdrError::field(format!(
+                    "{format}: document freeze {doc_freeze} disagrees with the                      garment-build crate's embedded constants ({})",
+                    embedded.freeze
+                )));
+            }
             Ok("draft-constants".to_string())
         }
         other => Err(BdrError::format(format!(
@@ -200,20 +247,17 @@ mod tests {
 
     #[test]
     fn constants_singleton_identity() {
-        let doc = json!({
-            "format": "draft-constants/1",
-            "version": 1,
-            "aspect_keywords": [{"match": "front", "angle_rad": 0.0}],
-            "clearance_m": 0.002,
-            "glb_weld_grid_m": 0.0001,
-            "ring_spacing_max_m": 0.04,
-            "ring_vertices": 128,
-            "scale_bisection": {"lo": 0.5, "hi": 2.0, "iterations": 40, "tolerance_m": 0.000001},
-            "seam_gap_bar_m": 0.002,
-            "weld_tolerance_m": 0.0005,
-            "wrap_ratio_min": 0.9
-        });
+        // Since the garment-build crate's boudoir landing
+        // (2026-12-02), the singleton's document IS the
+        // crate's embedded constants: the fixture is the
+        // artefact itself, not a synthetic stand-in.
+        let doc = garment_build::inputs::load_constants().unwrap().doc;
         assert_eq!(validate(&doc).unwrap(), "draft-constants");
+        // A constants document that disagrees with the
+        // crate's embedded constants refuses.
+        let mut drifted = doc.clone();
+        drifted["clearance_m"] = json!(0.123);
+        assert!(validate(&drifted).is_err());
     }
 
     #[test]

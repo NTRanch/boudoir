@@ -1,0 +1,32 @@
+[package]
+name = "garment-build"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "The clothing foundry's garment builder, homed in boudoir (2026-12-02): drafts resolved garment templates onto body surfaces and lofts fitted, skinned garment GLBs (garment-draft/1, garment-fit-report/1), and carries the garment-template/1 reader/binder law the boudoir catalogue executes. Content-free machinery; the cast content lives in the catalogue, never in this crate."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip is load-bearing, not decorative: the builder's
+# dialect-B verification re-parses documents through serde_json
+# (the garment crates' native parse), and the corpus carries the
+# ulp token 0.36800000000000005, which the default parser lands
+# one ulp off -- a dialect-B freeze then never verifies. The
+# builder's original workspace unified this feature in via
+# torogao-meshfit; here it is named directly. (Its presence in
+# boudoir's build graph is what re-points boudoir's ulp control;
+# see tests/enrol_cli.rs.)
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+sha2 = "0.10"
+
+[[bin]]
+name = "garment-build"
+path = "src/main.rs"
+
+[[bin]]
+name = "garment-base-gen"
+path = "src/bin/garment_base_gen.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
