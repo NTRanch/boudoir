@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(213));
+    assert_eq!(census["checked"], json!(215));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -253,7 +253,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(213));
+    assert_eq!(a["count"], json!(215));
 }
 
 #[test]
@@ -1205,4 +1205,76 @@ fn freeze_repair_fixes_planted_manifest_drift() {
         "census green after repair: {census}"
     );
     store.get_document(target).expect("repaired entry reads");
+}
+
+#[test]
+fn kotama_templates_enrolled_and_valid() {
+    // Both kotama-style structures are enrolled in the
+    // shipped catalogue under the `nsfw` label and
+    // validate through the tool surface.
+    let mut store = shipped();
+    for id in ["kotama-style-spec-template", "kotama-job-template"] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+        assert_eq!(out["family"], json!("kotama-style"), "{id}");
+    }
+    let (_, spec) = store
+        .get_document("kotama-style-spec-template")
+        .expect("style-spec template reads");
+    assert_eq!(spec["format"], json!("kotama-style-spec/1"));
+    let (_, job) = store
+        .get_document("kotama-job-template")
+        .expect("job template reads");
+    assert_eq!(job["format"], json!("kotama-job/1"));
+}
+
+#[test]
+fn kotama_duplicate_refused() {
+    // CONTROL: re-enrolling an already-enrolled kotama
+    // document refuses by name (BDR-DUPLICATE).
+    let document = shipped_doc("kotama-style-spec-template");
+    let (_dir, out) = enrol_into_scratch("kotama-duplicate", document, "nsfw");
+    let err = out.expect_err("duplicate enrolment must be refused");
+    assert_eq!(err.code, "BDR-DUPLICATE", "got: {}", err.message);
+}
+
+#[test]
+fn kotama_unadmitted_field_refused() {
+    // CONTROL: a kotama job document carrying a field
+    // outside its admitted vocabulary refuses by name
+    // (BDR-FIELD) in the intrinsic pass.
+    let mut document = shipped_doc("kotama-job-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-kotama-bogus"));
+    obj.insert("bogus_field".into(), json!(1));
+    let (_dir, out) = enrol_into_scratch("kotama-bogus-field", document, "nsfw");
+    let err = out.expect_err("unadmitted field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus_field"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn kotama_axis_entry_field_refused() {
+    // CONTROL: a style-spec axis entry carrying an
+    // unadmitted field refuses by name (BDR-FIELD).
+    let mut document = shipped_doc("kotama-style-spec-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-kotama-axis-bogus"));
+    obj["axes"][0]
+        .as_object_mut()
+        .expect("axis object")
+        .insert("bogus_axis_field".into(), json!(1));
+    let (_dir, out) = enrol_into_scratch("kotama-axis-bogus", document, "nsfw");
+    let err = out.expect_err("unadmitted axis field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus_axis_field"),
+        "refusal names the field: {}",
+        err.message
+    );
 }

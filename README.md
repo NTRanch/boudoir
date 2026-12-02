@@ -119,6 +119,17 @@ lane P3-1) adds one kind:
   estate's defaults): flavour-vector cooking and the
   defeat-independent gallery unlock policy.
 
+## Kotama-style family (0.7.0)
+
+- **kotama-style** — the Kotama-style register's structures:
+  `kotama-style-spec/1` (the six register axes as field
+  vocabulary plus the binding law; grammar values bind only
+  from the census style spec the `local-kotama-style` skill
+  pins, never from the template) and `kotama-job/1` (the
+  per-character job file's field vocabulary and instance
+  skeleton: keeper pin, style-spec pin, shot, SHOULD claims,
+  gates, budget, delivery). Clean-room: grammar only.
+
 Formats are specified in [FORMATS.md](FORMATS.md); the clothing
 family's own spec of record is the garment programme's FORMAT.md.
 
@@ -166,7 +177,7 @@ family law, census-with-rollback) is identical on both faces.
 
 ## Versioning
 
-Development register: **0.6.0** (two-register versioning — the
+Development register: **0.7.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 
 ## License

@@ -108,6 +108,23 @@
 //!   checks every field the spec uses against the
 //!   structure's admitted vocabulary.
 //!
+//! The kotama-style family (Owner ruling 2026-12-01 —
+//! the Kotama-style register's templatable artefacts
+//! enrol into boudoir, the template home) adds two
+//! structure kinds:
+//!
+//! - `kotama-style-spec/1` — the style-spec structure:
+//!   the six register axes (palette, line, shading-cel,
+//!   lighting, composition, proportions) as field
+//!   vocabulary plus the binding law. Grammar values
+//!   are never a value in this template; they bind
+//!   only from the census style spec the skill pins.
+//! - `kotama-job/1` — the job structure: the field
+//!   vocabulary of a per-character job file (subject
+//!   keeper pin, style-spec pin, shot, should claims,
+//!   gates, budget, delivery) plus its instance
+//!   skeleton and named refusals.
+//!
 //! The ache law is mechanical, not prose-only: a fixed
 //! vocabulary of override claims (`FORBIDDEN_STEP_CLAIMS`)
 //! refuses by name (`BDR-ACHE`) wherever it appears in
@@ -160,6 +177,7 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "skill-record/1" => Some("skill"),
         "manga-template/1" | "balloon-template/1" | "manga-page-spec/1" => Some("manga"),
         "game-pattern-template/1" => Some("game-pattern"),
+        "kotama-style-spec/1" | "kotama-job/1" => Some("kotama-style"),
         _ => None,
     }
 }
@@ -2321,6 +2339,122 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
     }
 }
 
+/// The kotama-style family's style-spec structure: the
+/// six register axes as field vocabulary plus binding
+/// law (local-kotama-style pipeline, census lane
+/// kotama-style-pipeline-20261201). The template carries
+/// vocabulary only — grammar values bind from the
+/// pinned census spec, never from this document.
+fn validate_kotama_style_spec(document: &Value) -> BdrResult<()> {
+    let ctx = "kotama-style-spec";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "axes",
+            "binding_law",
+            "source_law",
+            "spec_fields",
+        ],
+        ctx,
+    )?;
+    let axes = req_arr(obj, "axes", ctx)?;
+    for (i, entry) in axes.iter().enumerate() {
+        let ectx = format!("{ctx}.axes[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        exact_fields(entry, &["fields", "name", "rule"], &ectx)?;
+        req_str(entry, "name", &ectx)?;
+        req_str(entry, "rule", &ectx)?;
+        let fields = entry.get("fields").cloned().unwrap_or(Value::Null);
+        str_arr(&fields, &format!("{ectx}.fields"))?;
+    }
+    req_str(obj, "binding_law", ctx)?;
+    req_str(obj, "source_law", ctx)?;
+    let spec_fields = obj.get("spec_fields").cloned().unwrap_or(Value::Null);
+    str_arr(&spec_fields, &format!("{ctx}.spec_fields"))?;
+    Ok(())
+}
+
+/// The kotama-style family's job structure: the field
+/// vocabulary of a per-character job file plus its
+/// instance skeleton. The skeleton's `format` must name
+/// this kind, and its top-level fields must be exactly
+/// the admitted `top_level_fields` vocabulary.
+fn validate_kotama_job(document: &Value) -> BdrResult<()> {
+    let ctx = "kotama-job";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "budget_fields",
+            "delivery_fields",
+            "gate_vocabulary",
+            "instance_skeleton",
+            "refusals",
+            "shot_classes",
+            "shot_fields",
+            "should_axes",
+            "source_law",
+            "style_spec_fields",
+            "subject_fields",
+            "top_level_fields",
+        ],
+        ctx,
+    )?;
+    for field in [
+        "budget_fields",
+        "delivery_fields",
+        "gate_vocabulary",
+        "refusals",
+        "shot_classes",
+        "shot_fields",
+        "should_axes",
+        "style_spec_fields",
+        "subject_fields",
+        "top_level_fields",
+    ] {
+        let value = obj.get(field).cloned().unwrap_or(Value::Null);
+        str_arr(&value, &format!("{ctx}.{field}"))?;
+    }
+    req_str(obj, "source_law", ctx)?;
+    let skeleton = req_obj(obj, "instance_skeleton", ctx)?;
+    let sctx = format!("{ctx}.instance_skeleton");
+    exact_fields(
+        skeleton,
+        &[
+            "budget",
+            "delivery",
+            "format",
+            "gates",
+            "id",
+            "provenance",
+            "shot",
+            "should",
+            "style_spec",
+            "subject",
+            "version",
+        ],
+        &sctx,
+    )?;
+    let skeleton_format = req_str(skeleton, "format", &sctx)?;
+    if skeleton_format != "kotama-job/1" {
+        return Err(BdrError::field(format!(
+            "{sctx}: `format` must be `kotama-job/1`, got `{skeleton_format}`"
+        )));
+    }
+    Ok(())
+}
+
 /// The game-pattern family's mechanism template: one
 /// game-design mechanism, generalized and game-agnostic,
 /// harvested from a named source game (AGW review
@@ -2398,6 +2532,8 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "balloon-template/1" => validate_balloon_structure(document)?,
         "manga-page-spec/1" => validate_manga_page_spec(document)?,
         "game-pattern-template/1" => validate_game_pattern(document)?,
+        "kotama-style-spec/1" => validate_kotama_style_spec(document)?,
+        "kotama-job/1" => validate_kotama_job(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"

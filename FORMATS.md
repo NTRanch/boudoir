@@ -404,3 +404,40 @@ harvested mechanism, available for use) or `adopted` (ruled a
 default — a pattern card other work follows). Labels follow
 boudoir's closed set: format entries file under `nsfw` by
 family precedent, whatever the mechanism's own content.
+
+## The kotama-style family
+
+The kotama-style family's templates are the Kotama-style
+register's (`local-kotama-style`: the style-register stage of
+the character-art pipeline) reusable artefacts, enrolled under
+the template-home ruling (Owner, 2026-12-01). The pipeline
+procedure itself stays in the skill; the catalogue holds the
+structures it authors against. Clean-room law: grammar only —
+no source character, asset, costume, or composition is a value
+in any document of this family.
+
+### `kotama-style-spec/1` — the style-spec structure
+
+`{format, id, version, provenance, axes[{fields[], name,
+rule}], binding_law, source_law, spec_fields[]}`. The six
+register axes (palette, line, shading-cel, lighting,
+composition, proportions) as field vocabulary plus the
+binding law: a style-spec document authored against this
+template becomes the register's canon when the skill binds it
+by path + sha256; grammar values live only in that bound
+document, never in this template.
+
+### `kotama-job/1` — the job structure
+
+`{format, id, version, provenance, budget_fields[],
+delivery_fields[], gate_vocabulary[], instance_skeleton,
+refusals[], shot_classes[], shot_fields[], should_axes[],
+source_law, style_spec_fields[], subject_fields[],
+top_level_fields[]}`. The field vocabulary of a per-character
+job file — subject keeper pin, style-spec pin, shot, SHOULD
+claims, gates, budget, delivery — plus the instance skeleton
+a job is authored from. The skeleton's `format` must name
+this kind. A job whose keeper or style-spec pins do not
+verify refuses by name (`KEEPER-PIN`, `SPEC-PIN`) in the
+pipeline; field and budget violations refuse as `JOB-FIELD`
+and `BUDGET`.
