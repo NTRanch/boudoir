@@ -394,6 +394,29 @@ fn resolve_hand_computed_and_twin_run() {
 }
 
 #[test]
+fn planted_hip_bound_skirt_refused_station_bind() {
+    // E2E-4 control (2026-12-01): the Prima F3 defect —
+    // a skirt anchored at the waist whose circumference
+    // binds the hip quantity — planted into the shipped
+    // prima-outfit-ivory-blouse template must refuse at
+    // parse with GTM-STATION-BIND, and the shipped
+    // (cured, waist-bound) template must parse clean.
+    let text = fs::read_to_string("catalogue/templates/prima-outfit-ivory-blouse.json")
+        .expect("prima template readable");
+    boudoir::garment::Template::parse(&text).expect("cured prima template parses");
+    let mut value: Value = serde_json::from_str(&text).unwrap();
+    let skirt = value["panels"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|p| p["name"] == json!("skirt"))
+        .expect("skirt panel");
+    skirt["circumference"] = json!({ "body": "circumference:hip", "scale": 1.02 });
+    let err = boudoir::garment::Template::from_value(&value).unwrap_err();
+    assert_eq!(err.code, "GTM-STATION-BIND", "{err}");
+}
+
+#[test]
 fn resolve_other_family_refused() {
     let mut store = shipped();
     let err = call(
