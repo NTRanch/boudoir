@@ -108,7 +108,7 @@ lane P3-1) adds one kind:
 
 - **game-pattern** — `game-pattern-template/1`: one game-design
   mechanism per document, generalized and game-agnostic,
-  harvested from a named source game in the AGW census (24
+  harvested from a named source game in the AGW census (26
   patterns: scene versioning and structure, relationship
   models, progression gates, crafting systems, gallery policy,
   and interactive-scene pacing). Each document carries the
