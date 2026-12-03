@@ -53,6 +53,14 @@
 //!   (`haptic-template/1`, `kind: "structure"`) is
 //!   itself of the instance format and enrols against
 //!   nothing — it is the base its instances name.
+//! - The game-declaration format (tranche G4) shares
+//!   that exception for its own structure, and its
+//!   declarations carry a second reference set: the
+//!   cited `game_profile` resolves against the
+//!   enrolled game-profile instance under the same
+//!   three refusals, and the binding law runs against
+//!   the resolved profile. The census re-runs that
+//!   law too.
 
 use std::path::{Path, PathBuf};
 
@@ -541,6 +549,14 @@ impl Store {
             // name.
             return Ok(());
         }
+        if format == native::GAME_DECLARATION_FORMAT
+            && document.get("kind").and_then(Value::as_str) == Some("structure")
+        {
+            // The game-declaration structure enrols
+            // against nothing: it is the base its
+            // declarations name.
+            return Ok(());
+        }
         let id = document
             .get("id")
             .and_then(Value::as_str)
@@ -590,6 +606,58 @@ impl Store {
         }
         let (_, base_document) = self.get_document(base_id)?;
         native::validate_instance_against_base(document, &base_document)?;
+        if format == native::GAME_DECLARATION_FORMAT {
+            // The declaration's second relational pass:
+            // its `game_profile` citation resolves
+            // against the enrolled game-profile instance
+            // under the same law as the base (absent
+            // refuses by name, pending refuses by name,
+            // a drifted freeze refuses by name), and
+            // the binding law runs against the resolved
+            // profile document.
+            let citation = document
+                .get("game_profile")
+                .and_then(Value::as_object)
+                .ok_or_else(|| {
+                    BdrError::field(format!(
+                        "declaration `{id}`: missing `game_profile` citation"
+                    ))
+                })?;
+            let profile_id = citation
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let named_sha = citation
+                .get("sha256")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let entry = self.get_entry(profile_id).ok_or_else(|| {
+                BdrError::not_found(format!(
+                    "declaration `{id}`: game profile `{profile_id}` is not enrolled — a declaration binds only an already-enrolled game profile"
+                ))
+            })?;
+            if entry.status == "pending" {
+                return Err(BdrError::pending(format!(
+                    "declaration `{id}`: game profile `{profile_id}` is a pending enrolment; its source has not landed: {}",
+                    entry.pending_source.as_deref().unwrap_or("(unnamed)")
+                )));
+            }
+            if entry.format != native::HAPTIC_FORMAT {
+                return Err(BdrError::field(format!(
+                    "declaration `{id}`: game profile `{profile_id}` is enrolled as `{}`, not `{}`",
+                    entry.format,
+                    native::HAPTIC_FORMAT
+                )));
+            }
+            let recorded = entry.sha256.as_deref().unwrap_or_default();
+            if recorded != named_sha {
+                return Err(BdrError::freeze(format!(
+                    "declaration `{id}`: game profile `{profile_id}` freeze mismatch — document names {named_sha}, catalogue records {recorded}"
+                )));
+            }
+            let (_, profile_document) = self.get_document(profile_id)?;
+            native::validate_declaration_against_profile(document, &profile_document)?;
+        }
         if format == "cookbook/1" {
             // The cookbook's second relational pass: its
             // declared `links[]` resolve against enrolled

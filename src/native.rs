@@ -155,6 +155,33 @@
 //!   remains declared but unlanded: an instance of it
 //!   refuses by name.
 //!
+//! The game-declaration format (tranche G4) is the
+//! haptics family's second format:
+//!
+//! - `ache-game-declaration/1` — a game's declaration
+//!   of its `ache.game/v1` surface: the document a
+//!   game ships and an operator reviews before
+//!   writing mappings. Its own structure document
+//!   (`kind: "structure"`) admits the one instance
+//!   kind (`declaration`) and restates the game
+//!   surface's vocabularies. A declaration binds one
+//!   enrolled `game-profile` instance by freeze,
+//!   fills that profile's source position with the
+//!   game's concrete source binding, declares the
+//!   game's event vocabulary (names, kinds, value
+//!   semantics — its `threshold_stop` events are its
+//!   threshold channels), and states the gate
+//!   functions its events require of a device. The
+//!   binding is checked against the profile, never
+//!   trusted: the store resolves the citation and
+//!   the relational pass verifies coverage, binding,
+//!   and function requirements against the profile's
+//!   own mappings. A declaration is config-time
+//!   data: operators and games consume it at
+//!   configuration time, `ache_program_load` never
+//!   sees it, and the G5 bridge refuses it by name
+//!   with the other non-pattern kinds.
+//!
 //! The ache law is mechanical, not prose-only: a fixed
 //! vocabulary of override claims (`FORBIDDEN_STEP_CLAIMS`)
 //! refuses by name (`BDR-ACHE`) wherever it appears in
@@ -208,7 +235,7 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "manga-template/1" | "balloon-template/1" | "manga-page-spec/1" => Some("manga"),
         "game-pattern-template/1" => Some("game-pattern"),
         "kotama-style-spec/1" | "kotama-job/1" => Some("kotama-style"),
-        "haptic-template/1" => Some("haptics"),
+        "haptic-template/1" | "ache-game-declaration/1" => Some("haptics"),
         _ => None,
     }
 }
@@ -236,6 +263,7 @@ pub fn is_instance_format(format: &str) -> bool {
             | "hypnosis2-drama-format/1"
             | "manga-page-spec/1"
             | "haptic-template/1"
+            | "ache-game-declaration/1"
     )
 }
 
@@ -2365,6 +2393,44 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
             }
             Ok(())
         }
+        "ache-game-declaration/1" => {
+            let ctx = "ache-game-declaration";
+            let kind = document
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let kinds = base
+                .get("kinds")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    BdrError::field("base structure: missing `kinds` array".to_string())
+                })?;
+            let mut admitted: Option<Vec<String>> = None;
+            for entry in kinds {
+                if entry.get("kind").and_then(Value::as_str) == Some(kind) {
+                    let fields = entry.get("fields").ok_or_else(|| {
+                        BdrError::field(format!(
+                            "base structure: kind `{kind}` carries no `fields`"
+                        ))
+                    })?;
+                    admitted = Some(str_arr(fields, "base structure kind fields")?);
+                }
+            }
+            let admitted = admitted.ok_or_else(|| {
+                BdrError::field(format!(
+                    "{ctx}: kind `{kind}` is not admitted by the base structure"
+                ))
+            })?;
+            let obj = document.as_object().expect("envelope checked object");
+            for key in obj.keys() {
+                if !admitted.contains(key) {
+                    return Err(BdrError::field(format!(
+                        "{ctx}: field `{key}` is not admitted by the base structure for kind `{kind}`"
+                    )));
+                }
+            }
+            Ok(())
+        }
         "haptic-template/1" => {
             let ctx = "haptic-template";
             let kind = document
@@ -3603,6 +3669,543 @@ fn validate_haptic(document: &Value) -> BdrResult<()> {
     }
 }
 
+/// The game-declaration format (`ache-game-declaration/1`,
+/// family `haptics`): the declaration a game ships and an
+/// operator reviews before writing mappings (alignment
+/// §A.2, tranche G4). Its own structure document
+/// (`kind: "structure"`) admits the one instance kind,
+/// `declaration`. A declaration is not a template: it is
+/// one game's binding of an enrolled adapter profile to
+/// its own event vocabulary, which is why it carries its
+/// own format rather than a fourth `haptic-template/1`
+/// kind — the haptics structure is freeze-pinned by its
+/// instances and declares its three kinds closed.
+pub const GAME_DECLARATION_FORMAT: &str = "ache-game-declaration/1";
+
+/// The instance kinds the game-declaration structure of
+/// record admits: the one kind, `declaration`.
+pub const GAME_DECLARATION_KINDS: [&str; 1] = ["declaration"];
+
+/// The top-level fields of a `declaration` instance, in
+/// the structure's admitted order.
+pub const GAME_DECLARATION_FIELDS: [&str; 11] = [
+    "base_template",
+    "device_functions",
+    "events",
+    "format",
+    "game",
+    "game_profile",
+    "id",
+    "kind",
+    "provenance",
+    "source",
+    "version",
+];
+
+/// The top-level fields of the game-declaration
+/// structure document.
+pub const GAME_DECLARATION_STRUCTURE_FIELDS: [&str; 10] = [
+    "ache_law",
+    "consumption_law",
+    "event_kinds",
+    "format",
+    "functions",
+    "id",
+    "kind",
+    "kinds",
+    "provenance",
+    "version",
+];
+
+/// The fields of one declared event. `duration_ms` is
+/// the only optional field: a `pulse` event may shape
+/// its own duration (ache's event law, 1..=3_600_000
+/// ms; zero refused there and here); on any other kind
+/// it refuses.
+pub const GAME_DECLARATION_EVENT_FIELDS: [&str; 4] = ["duration_ms", "kind", "name", "semantics"];
+
+/// A pulse's shaped-duration bound, from `ache.game/v1`'s
+/// event law (`duration_ms` on the wire).
+pub const GAME_DECLARATION_PULSE_DURATION_MS_MAX: u64 = 3_600_000;
+
+/// The game-declaration format's intrinsic pass,
+/// dispatched on the document's `kind`: the structure,
+/// and the one instance kind.
+fn validate_game_declaration(document: &Value) -> BdrResult<()> {
+    let obj = document.as_object().expect("envelope checked object");
+    let kind = obj
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            BdrError::field("ache-game-declaration: `kind` must be a string".to_string())
+        })?;
+    match kind {
+        "structure" => validate_game_declaration_structure(document),
+        "declaration" => validate_game_declaration_instance(document),
+        other => Err(BdrError::field(format!(
+            "ache-game-declaration: unknown kind `{other}`"
+        ))),
+    }
+}
+
+/// The game-declaration structure: the kind vocabulary,
+/// the game surface's vocabularies restated, and the
+/// format's law statements. The structure carries
+/// vocabulary and law only — no game's content.
+fn validate_game_declaration_structure(document: &Value) -> BdrResult<()> {
+    let ctx = "ache-game-declaration";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(obj, &GAME_DECLARATION_STRUCTURE_FIELDS, ctx)?;
+    let kinds = req_arr(obj, "kinds", ctx)?;
+    let mut seen: Vec<String> = Vec::new();
+    for (i, entry) in kinds.iter().enumerate() {
+        let ectx = format!("{ctx}.kinds[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        exact_fields(entry, &["fields", "kind", "law"], &ectx)?;
+        let name = req_str(entry, "kind", &ectx)?;
+        if !GAME_DECLARATION_KINDS.contains(&name) {
+            return Err(BdrError::field(format!(
+                "{ectx}: unknown instance kind `{name}`"
+            )));
+        }
+        if seen.iter().any(|s| s == name) {
+            return Err(BdrError::field(format!(
+                "{ectx}: duplicate instance kind `{name}`"
+            )));
+        }
+        seen.push(name.to_string());
+        let fields = str_arr(
+            entry.get("fields").expect("field present"),
+            &format!("{ectx}.fields"),
+        )?;
+        req_str(entry, "law", &ectx)?;
+        if name == "declaration" {
+            // The admitted field set of the kind is the
+            // field law the intrinsic pass enforces —
+            // the two statements of it may not drift.
+            let mut admitted = fields.clone();
+            admitted.sort();
+            let mut enforced: Vec<&str> = GAME_DECLARATION_FIELDS.to_vec();
+            enforced.sort();
+            if admitted.iter().map(String::as_str).collect::<Vec<_>>() != enforced {
+                return Err(BdrError::field(format!(
+                    "{ectx}: `fields` must admit exactly the declaration field law"
+                )));
+            }
+        }
+    }
+    for name in GAME_DECLARATION_KINDS {
+        if !seen.iter().any(|s| s == name) {
+            return Err(BdrError::field(format!(
+                "{ctx}.kinds: the structure must admit the kind `{name}`"
+            )));
+        }
+    }
+    // The restated vocabularies may not drift from the
+    // game surface's law as this module enforces it for
+    // the haptics family: the event kinds and the gate
+    // functions are ache's, restated whole.
+    let event_kinds = str_arr(
+        obj.get("event_kinds").expect("field present"),
+        &format!("{ctx}.event_kinds"),
+    )?;
+    let mut kind_seen: Vec<String> = Vec::new();
+    for kind in &event_kinds {
+        if !HAPTIC_GAME_KINDS.contains(&kind.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}.event_kinds: unknown event kind `{kind}` (ache.game/v1's kind vocabulary)"
+            )));
+        }
+        if kind_seen.contains(kind) {
+            return Err(BdrError::field(format!(
+                "{ctx}.event_kinds: duplicate event kind `{kind}`"
+            )));
+        }
+        kind_seen.push(kind.clone());
+    }
+    for kind in HAPTIC_GAME_KINDS {
+        if !kind_seen.iter().any(|k| k == kind) {
+            return Err(BdrError::field(format!(
+                "{ctx}.event_kinds: the structure must restate the event kind `{kind}`"
+            )));
+        }
+    }
+    let functions = str_arr(
+        obj.get("functions").expect("field present"),
+        &format!("{ctx}.functions"),
+    )?;
+    let mut function_seen: Vec<String> = Vec::new();
+    for function in &functions {
+        if !HAPTIC_GAME_FUNCTIONS.contains(&function.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}.functions: unknown function `{function}` (ache.game/v1's gate function vocabulary)"
+            )));
+        }
+        if function_seen.contains(function) {
+            return Err(BdrError::field(format!(
+                "{ctx}.functions: duplicate function `{function}`"
+            )));
+        }
+        function_seen.push(function.clone());
+    }
+    for function in HAPTIC_GAME_FUNCTIONS {
+        if !function_seen.iter().any(|f| f == function) {
+            return Err(BdrError::field(format!(
+                "{ctx}.functions: the structure must restate the function `{function}`"
+            )));
+        }
+    }
+    req_str(obj, "ache_law", ctx)?;
+    req_str(obj, "consumption_law", ctx)?;
+    Ok(())
+}
+
+/// One game's declaration (the intrinsic pass): the
+/// game's half of the alignment's §A.2 split as a frozen
+/// document — its source binding, its event vocabulary
+/// with value semantics, and the gate functions its
+/// events require. The binding against the cited
+/// game profile is relational (the store resolves the
+/// citation; `validate_declaration_against_profile`
+/// runs the check) — this pass validates the document's
+/// own shape under ache's game law.
+fn validate_game_declaration_instance(document: &Value) -> BdrResult<()> {
+    let ctx = "ache-game-declaration";
+    let obj = document.as_object().expect("envelope checked object");
+    // The ache-claims scan runs first, before field law
+    // (the haptics ordering): a declaration is data
+    // under ache's gate and cannot express an arming, a
+    // ceiling override, or a refusal conversion either.
+    scan_ache_claims(document, ctx)?;
+    exact_fields(obj, &GAME_DECLARATION_FIELDS, ctx)?;
+    let base_ref = req_obj(obj, "base_template", ctx)?;
+    exact_fields(
+        base_ref,
+        &["format", "id", "sha256"],
+        &format!("{ctx}.base_template"),
+    )?;
+    req_str(base_ref, "id", &format!("{ctx}.base_template"))?;
+    let base_format = req_str(base_ref, "format", &format!("{ctx}.base_template"))?;
+    if base_format != GAME_DECLARATION_FORMAT {
+        return Err(BdrError::field(format!(
+            "{ctx}.base_template: `format` must be `{GAME_DECLARATION_FORMAT}`, got `{base_format}`"
+        )));
+    }
+    req_sha256(base_ref, "sha256", &format!("{ctx}.base_template"))?;
+
+    // The bound adapter profile, cited by freeze (the
+    // template_resolve citation shape): the citation's
+    // resolution and the binding check are the store's
+    // relational pass; here the citation's shape.
+    let profile_ref = req_obj(obj, "game_profile", ctx)?;
+    exact_fields(
+        profile_ref,
+        &["format", "id", "sha256"],
+        &format!("{ctx}.game_profile"),
+    )?;
+    req_str(profile_ref, "id", &format!("{ctx}.game_profile"))?;
+    let profile_format = req_str(profile_ref, "format", &format!("{ctx}.game_profile"))?;
+    if profile_format != HAPTIC_FORMAT {
+        return Err(BdrError::field(format!(
+            "{ctx}.game_profile: `format` must be `{HAPTIC_FORMAT}`, got `{profile_format}`"
+        )));
+    }
+    req_sha256(profile_ref, "sha256", &format!("{ctx}.game_profile"))?;
+
+    req_str(obj, "game", ctx)?;
+
+    // The concrete source binding: the registration the
+    // declaration proposes for the bound profile's one
+    // source — its id under ache's identifier law, its
+    // gain and ceiling under ache's ranges. These are
+    // the game's shipped values for review; the
+    // operator's live config remains the operator's,
+    // and ache's refusal law governs it at run time.
+    let source = req_obj(obj, "source", ctx)?;
+    let sctx = format!("{ctx}.source");
+    exact_fields(source, &["ceiling_percent", "gain_percent", "id"], &sctx)?;
+    let source_id = req_str(source, "id", &sctx)?;
+    haptic_game_ident(source_id, HAPTIC_GAME_SOURCE_ID_BYTES_MAX, &format!("{sctx}.id"))?;
+    let gain = haptic_pattern_int(source, "gain_percent", true, 0, &sctx)?;
+    if !(HAPTIC_GAME_GAIN_MIN..=HAPTIC_GAME_GAIN_MAX).contains(&gain) {
+        return Err(BdrError::field(format!(
+            "{sctx}: `gain_percent` {gain} is outside {}..={}",
+            HAPTIC_GAME_GAIN_MIN, HAPTIC_GAME_GAIN_MAX
+        )));
+    }
+    let ceiling = haptic_pattern_int(source, "ceiling_percent", true, 0, &sctx)?;
+    if ceiling > HAPTIC_GAME_CEILING_MAX {
+        return Err(BdrError::field(format!(
+            "{sctx}: `ceiling_percent` {ceiling} is outside 0..={}",
+            HAPTIC_GAME_CEILING_MAX
+        )));
+    }
+
+    // The event vocabulary: the game's whole haptic
+    // vocabulary, reviewable before it runs. Names
+    // under ache's identifier law and unique; kinds
+    // from the game surface's vocabulary; semantics a
+    // non-empty statement of the value's meaning on the
+    // 0..=1 scale. A `threshold_stop` event is a
+    // threshold channel: a reading the game streams,
+    // whose semantics state what the reading measures.
+    let events = req_arr(obj, "events", ctx)?;
+    if events.len() > HAPTIC_GAME_MAPPINGS_MAX {
+        return Err(BdrError::field(format!(
+            "{ctx}.events: at most {} events (ache's mapping cap — every declared event must be coverable by a mapping)",
+            HAPTIC_GAME_MAPPINGS_MAX
+        )));
+    }
+    let mut event_names: Vec<String> = Vec::new();
+    for (i, event) in events.iter().enumerate() {
+        let ectx = format!("{ctx}.events[{i}]");
+        let event = event
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        for key in event.keys() {
+            if !GAME_DECLARATION_EVENT_FIELDS.contains(&key.as_str()) {
+                return Err(BdrError::field(format!(
+                    "{ectx}: unknown field `{key}`"
+                )));
+            }
+        }
+        for field in ["kind", "name", "semantics"] {
+            if !event.contains_key(field) {
+                return Err(BdrError::field(format!(
+                    "{ectx}: missing field `{field}`"
+                )));
+            }
+        }
+        let name = req_str(event, "name", &ectx)?;
+        haptic_game_ident(name, HAPTIC_GAME_EVENT_BYTES_MAX, &format!("{ectx}.name"))?;
+        if event_names.iter().any(|n| n == name) {
+            return Err(BdrError::field(format!(
+                "{ectx}: duplicate event `{name}`"
+            )));
+        }
+        event_names.push(name.to_string());
+        let kind = req_str(event, "kind", &ectx)?;
+        if !HAPTIC_GAME_KINDS.contains(&kind) {
+            return Err(BdrError::field(format!(
+                "{ectx}: unknown kind `{kind}` (one of {})",
+                HAPTIC_GAME_KINDS.join(", ")
+            )));
+        }
+        req_str(event, "semantics", &ectx)?;
+        // A shaped duration belongs to pulses only
+        // (ache's event law); on any other kind it is a
+        // claim the surface does not carry.
+        if event.contains_key("duration_ms") {
+            if kind != "pulse" {
+                return Err(BdrError::field(format!(
+                    "{ectx}: `duration_ms` shapes a `pulse` event only; kind `{kind}` carries none"
+                )));
+            }
+            let duration = haptic_pattern_int(event, "duration_ms", true, 0, &ectx)?;
+            if duration == 0 || duration > GAME_DECLARATION_PULSE_DURATION_MS_MAX {
+                return Err(BdrError::field(format!(
+                    "{ectx}: `duration_ms` {duration} is outside 1..={}",
+                    GAME_DECLARATION_PULSE_DURATION_MS_MAX
+                )));
+            }
+        }
+    }
+
+    // The device-function requirements: the gate
+    // functions the declared events require a device to
+    // offer. Stated here as data so the requirement is
+    // reviewable; verified against the bound profile's
+    // mappings in the relational pass — checked against
+    // the content, never trusted.
+    let functions = str_arr(
+        obj.get("device_functions").expect("field present"),
+        &format!("{ctx}.device_functions"),
+    )?;
+    let mut function_seen: Vec<String> = Vec::new();
+    for function in &functions {
+        if !HAPTIC_GAME_FUNCTIONS.contains(&function.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}.device_functions: unknown function `{function}` (ache.game/v1's gate function vocabulary)"
+            )));
+        }
+        if function_seen.contains(function) {
+            return Err(BdrError::field(format!(
+                "{ctx}.device_functions: duplicate function `{function}`"
+            )));
+        }
+        function_seen.push(function.clone());
+    }
+    Ok(())
+}
+
+/// The declaration's relational pass against the bound
+/// game profile the store resolved: the binding is
+/// checked against the profile, never trusted.
+///
+/// - The profile binds exactly one source; the
+///   declaration's source fills it: a slot position
+///   takes the declaration's value as its binding, a
+///   literal position must equal it. Gain follows the
+///   same rule. The declaration's ceiling may not
+///   exceed the profile's authored ceiling — the
+///   profile's cap is part of the template, and a game
+///   proposing more is declaring against a different
+///   profile, not this one.
+/// - Every declared event must be covered by a mapping
+///   of the bound profile with the same event name and
+///   kind: an event the adapter cannot map is
+///   vocabulary the declaration may not claim.
+/// - The declared `device_functions` must be exactly
+///   the functions of the covering mappings: the
+///   requirement is derived from the profile's content
+///   and compared, in both directions.
+pub fn validate_declaration_against_profile(
+    document: &Value,
+    profile_document: &Value,
+) -> BdrResult<()> {
+    let ctx = "ache-game-declaration";
+    let profile_obj = profile_document
+        .as_object()
+        .ok_or_else(|| BdrError::field(format!("{ctx}: the bound profile is not an object")))?;
+    if profile_obj.get("kind").and_then(Value::as_str) != Some("game-profile") {
+        return Err(BdrError::field(format!(
+            "{ctx}: the bound document is not a `game-profile` instance"
+        )));
+    }
+    let profile = profile_obj
+        .get("profile")
+        .and_then(Value::as_object)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: the bound profile carries no `profile`")))?;
+    let sources = profile
+        .get("sources")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: the bound profile carries no sources")))?;
+    if sources.len() != 1 {
+        return Err(BdrError::field(format!(
+            "{ctx}: a declaration binds exactly one source; the bound profile carries {}",
+            sources.len()
+        )));
+    }
+    let bound = &sources[0];
+    let bound = bound
+        .as_object()
+        .ok_or_else(|| BdrError::field(format!("{ctx}: the bound profile's source is not an object")))?;
+
+    let source = document
+        .get("source")
+        .and_then(Value::as_object)
+        .expect("intrinsic pass checked source");
+    let declared_id = source.get("id").and_then(Value::as_str).unwrap_or_default();
+    let declared_gain = source
+        .get("gain_percent")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+    let declared_ceiling = source
+        .get("ceiling_percent")
+        .and_then(Value::as_u64)
+        .unwrap_or_default();
+
+    // The source position: a slot takes the
+    // declaration's value as its binding; a literal
+    // must equal it.
+    let bound_id = bound.get("id").and_then(Value::as_str).unwrap_or_default();
+    if haptic_param_ref(bound_id).is_none() && bound_id != declared_id {
+        return Err(BdrError::field(format!(
+            "{ctx}.source: id `{declared_id}` does not equal the bound profile's literal source id `{bound_id}`"
+        )));
+    }
+    // Gain follows the same rule.
+    match bound.get("gain_percent") {
+        Some(Value::String(text)) if haptic_param_ref(text).is_some() => {}
+        Some(Value::Number(n)) => {
+            if n.as_u64() != Some(declared_gain) {
+                return Err(BdrError::field(format!(
+                    "{ctx}.source: gain_percent {declared_gain} does not equal the bound profile's literal gain {}",
+                    n
+                )));
+            }
+        }
+        _ => {
+            return Err(BdrError::field(format!(
+                "{ctx}: the bound profile's gain is neither a value nor a slot"
+            )));
+        }
+    }
+    // The ceiling: the declaration may propose at most
+    // the profile's authored cap.
+    let bound_ceiling = bound
+        .get("ceiling_percent")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| {
+            BdrError::field(format!("{ctx}: the bound profile's ceiling is not an integer"))
+        })?;
+    if declared_ceiling > bound_ceiling {
+        return Err(BdrError::field(format!(
+            "{ctx}.source: ceiling_percent {declared_ceiling} exceeds the bound profile's authored ceiling {bound_ceiling} — the profile's cap is part of the template"
+        )));
+    }
+
+    // Coverage: every declared event must be mapped by
+    // the bound profile under the same name and kind.
+    let mappings = profile
+        .get("mappings")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BdrError::field(format!("{ctx}: the bound profile carries no mappings")))?;
+    let events = document
+        .get("events")
+        .and_then(Value::as_array)
+        .expect("intrinsic pass checked events");
+    let mut required: Vec<String> = Vec::new();
+    for event in events {
+        let name = event.get("name").and_then(Value::as_str).unwrap_or_default();
+        let kind = event.get("kind").and_then(Value::as_str).unwrap_or_default();
+        let covering: Vec<&Value> = mappings
+            .iter()
+            .filter(|m| {
+                m.get("event").and_then(Value::as_str) == Some(name)
+                    && m.get("kind").and_then(Value::as_str) == Some(kind)
+            })
+            .collect();
+        if covering.is_empty() {
+            return Err(BdrError::field(format!(
+                "{ctx}.events: event `{name}` of kind `{kind}` is not covered by any mapping of the bound profile — the declaration may not claim vocabulary the adapter cannot map"
+            )));
+        }
+        for mapping in covering {
+            let function = mapping
+                .get("function")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !required.iter().any(|f| f == function) {
+                required.push(function.to_string());
+            }
+        }
+    }
+    // The stated requirements are exactly the derived
+    // ones, in both directions.
+    let declared = str_arr(
+        document.get("device_functions").expect("field present"),
+        &format!("{ctx}.device_functions"),
+    )?;
+    for function in &required {
+        if !declared.contains(function) {
+            return Err(BdrError::field(format!(
+                "{ctx}.device_functions: the covering mappings require `{function}`, which the declaration does not state"
+            )));
+        }
+    }
+    for function in &declared {
+        if !required.contains(function) {
+            return Err(BdrError::field(format!(
+                "{ctx}.device_functions: `{function}` is stated but no covering mapping requires it"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Validate a native-family document (anything but the
 /// clothing family, which `garment.rs` owns).
 pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
@@ -3628,6 +4231,7 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "kotama-style-spec/1" => validate_kotama_style_spec(document)?,
         "kotama-job/1" => validate_kotama_job(document)?,
         "haptic-template/1" => validate_haptic(document)?,
+        "ache-game-declaration/1" => validate_game_declaration(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"
