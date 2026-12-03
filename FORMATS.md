@@ -71,8 +71,20 @@ The block declares, all optional, at most 32 entries each:
   0 ≤ lo < hi ≤ 1; `field.kind` is `surface_slide` (the
   v1 field kind); `dir_uv` components in [−1, 1], not both
   zero; `max_slide_m` in (0, 0.5]; `falloff` is `smooth`.
-- `fasteners[]` — `{id, kind, panels}`: `kind` in
-  {continuous, clasp, strap}; 1–16 panels, each declared.
+- `fasteners[]` — `{id, kind, panels, open_dir_uv?,
+  open_slide_m?}`: `kind` in {continuous, clasp, strap};
+  1–16 panels, each declared. `open_dir_uv` (the opening
+  direction in garment UV coordinates) and `open_slide_m`
+  (the slide distance in metres) are the fastener's own
+  loosening declaration — Owner ruling 2026-12-03 11:38 PT,
+  adopting candidate (1) of the S4 record's `loosened`
+  decision item. The pair is what makes the `loosened`
+  state's `Grm_…_Loose` geometry determined. The fields
+  bind the NEXT freeze: no garment frozen before this
+  ruling is re-frozen by it, and frozen artefacts are
+  unmodified. Reader bounds for the pair settle with the
+  `Grm_…_Loose` generation follow-on; no frozen template
+  carries the pair yet.
 - `wet` — `{darken, roughness_hi, roughness_lo,
   cling_max, translucency, cling_channel?}`: the wet
   response curves; every scalar in [0, 1] and
