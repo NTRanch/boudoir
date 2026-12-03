@@ -861,3 +861,40 @@ vocabulary refuses anywhere in the document, before field
 law runs: a haptic template is data under ache's gate and
 cannot arm it, alter its ceiling, bypass `decide()`, or
 convert a refusal.
+
+### `game-profile` instances (G3, 2026-12-03)
+
+`{format, id, version, provenance, base_template{format,
+id, sha256}, kind: "game-profile", parameters[],
+profile{enabled, tick_ms, socket, sources[],
+mappings[]}}`. One `ache.game/v1` adapter profile (the
+ache repo's `examples/game-profiles/`: rhythm,
+damage-pulse, scene-sync, position-sync,
+assigned-binding), validated under ache's own config
+law (`validate_game` in ache's `mcp/src/config.rs`):
+tick 100..=1000 ms, at most 16 sources and 64 mappings,
+identifier law on source ids and event names, gain
+1..=500, ceiling 0..=100, `max_strength` 0..=20,
+`threshold_percent` 0..=100 with ache's reachability
+rule (a `threshold_stop` threshold above its source's
+ceiling can never be reached, and refuses), the game
+function vocabulary (`Vibrate`, `Rotate`, `Oscillate`,
+`Suction`, `Thrusting`, `Fingering`, `Pump`, `Stroke`,
+`Depth` — the gate's continuous and position functions,
+not the pattern device classes), and ache's
+duplicate-mapping rule. The per-title values the
+alignment names — socket path, source id, device ids,
+gains — are **declared parameters** (`{name, type,
+required, description}` in the cookbook shape; types
+`string` | `integer` | `path`), and the profile body
+carries them as `$param.<name>` slots: a literal socket
+path refuses, a slot naming no declared parameter
+refuses, a slot bound against its parameter's declared
+type refuses, and a declared parameter nothing
+references refuses. The enrolled document is the
+profile with parameter slots, never an operator's live
+config. The `BDR-ACHE` override vocabulary refuses
+anywhere in the document, before field law runs, as
+for character profiles. `scene-composition` remains
+declared but unlanded: an instance of it refuses by
+name.

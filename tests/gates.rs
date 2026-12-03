@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(234));
+    assert_eq!(census["checked"], json!(239));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(234));
+    assert_eq!(a["count"], json!(239));
 }
 
 #[test]
@@ -1440,26 +1440,128 @@ fn haptic_profile_tampered_read_refused() {
 
 #[test]
 fn haptic_unlanded_kind_refused() {
-    // CONTROL: a game-profile instance refuses by name
-    // until its instance law lands (tranche G3) — the
-    // structure declares the kind; declaration is not
-    // admission.
+    // CONTROL: a scene-composition instance refuses by
+    // name until its instance law lands — the structure
+    // declares the kind; declaration is not admission.
+    // (Until tranche G3 this gate named game-profile;
+    // G3 landed that kind's law, and the gate now guards
+    // the one kind still unlanded.)
     let document = json!({
         "format": "haptic-template/1",
-        "id": "gate-haptic-game",
+        "id": "gate-haptic-scene",
         "version": 1,
         "provenance": good_provenance(),
         "base_template": shipped_doc("prima-haptic-profile")["base_template"].clone(),
-        "kind": "game-profile",
-        "parameters": [],
-        "profile": {}
+        "kind": "scene-composition",
+        "lanes": []
     });
-    let (_dir, out) = enrol_into_scratch("haptic-game-kind", document, "nsfw");
+    let (_dir, out) = enrol_into_scratch("haptic-scene-kind", document, "nsfw");
     let err = out.expect_err("unlanded kind must be refused");
     assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
     assert!(
-        err.message.contains("game-profile"),
+        err.message.contains("scene-composition"),
         "refusal names the kind: {}",
         err.message
     );
+}
+
+// ─── Haptics family, game profiles (G3, 2026-12-03) ────
+
+const HAPTIC_GAME_PROFILE_IDS: [&str; 5] = [
+    "assigned-binding-game-profile",
+    "damage-pulse-game-profile",
+    "position-sync-game-profile",
+    "rhythm-game-profile",
+    "scene-sync-game-profile",
+];
+
+#[test]
+fn haptic_game_profiles_present_and_valid() {
+    // The five ache.game/v1 adapter profiles are
+    // enrolled as game-profile instances; each validates
+    // against the structure through the tool surface.
+    // The per-profile freeze table of record is
+    // G3-RECORD.md.
+    let mut store = shipped();
+    for id in HAPTIC_GAME_PROFILE_IDS {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+    }
+}
+
+#[test]
+fn haptic_game_profile_malformed_refused() {
+    // CONTROL: a mapping cap outside ache's own config
+    // law (max_strength 21, past the unified 0..=20)
+    // refuses by name (BDR-FIELD).
+    let mut document = shipped_doc("rhythm-game-profile");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-haptic-game-malformed"));
+    obj["profile"]["mappings"][0]["max_strength"] = json!(21);
+    let (_dir, out) = enrol_into_scratch("haptic-game-malformed", document, "nsfw");
+    let err = out.expect_err("malformed game profile must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("max_strength"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn haptic_game_profile_override_claim_refused() {
+    // CONTROL: an ache override claim nested inside a
+    // mapping refuses by name (BDR-ACHE) — the game
+    // profile is data under ache's gate, exactly as the
+    // character profile is.
+    let mut document = shipped_doc("rhythm-game-profile");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-haptic-game-override"));
+    obj["profile"]["mappings"][0]["clamp_on_refusal"] = json!(true);
+    let (_dir, out) = enrol_into_scratch("haptic-game-override", document, "nsfw");
+    let err = out.expect_err("override claim must be refused");
+    assert_eq!(err.code, "BDR-ACHE", "got: {}", err.message);
+    assert!(
+        err.message.contains("clamp_on_refusal"),
+        "refusal names the key: {}",
+        err.message
+    );
+}
+
+#[test]
+fn haptic_game_profile_undeclared_param_refused() {
+    // CONTROL: a slot naming a parameter the profile
+    // never declared refuses by name (BDR-FIELD).
+    let mut document = shipped_doc("rhythm-game-profile");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-haptic-game-undeclared"));
+    obj["profile"]["mappings"][0]["device"] = json!("$param.device_9");
+    let (_dir, out) = enrol_into_scratch("haptic-game-undeclared", document, "nsfw");
+    let err = out.expect_err("undeclared parameter slot must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("device_9"),
+        "refusal names the parameter: {}",
+        err.message
+    );
+}
+
+#[test]
+fn haptic_game_profile_tampered_read_refused() {
+    // CONTROL: tamper one enrolled game profile on
+    // disk; the read refuses by name (BDR-FREEZE), never
+    // serving the tampered bytes.
+    let dir = temp_dir("haptic-game-badfreeze");
+    copy_tree(Path::new("catalogue"), &dir);
+    let target = dir.join("templates/rhythm-game-profile.json");
+    let text = fs::read_to_string(&target).expect("read profile");
+    let tampered = text.replacen("note.hit", "note.hiu", 1);
+    assert_ne!(text, tampered, "the tamper must change the file");
+    fs::write(&target, tampered).expect("write tampered");
+    let store = Store::open(&dir).expect("store opens");
+    let err = store
+        .get_document("rhythm-game-profile")
+        .expect_err("tampered freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
 }

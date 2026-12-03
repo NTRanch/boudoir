@@ -143,6 +143,18 @@
 //!   patterns' functions, and the BDR-ACHE override
 //!   vocabulary refused anywhere in its body.
 //!
+//!   A `game-profile` instance (tranche G3) is one
+//!   `ache.game/v1` adapter profile — sources and
+//!   mappings under ache's own config law — with its
+//!   per-title values (socket path, source id, device
+//!   ids, gain) lifted into declared parameters in
+//!   the cookbook shape and carried as `$param.`
+//!   slots in the profile body; the enrolled document
+//!   is the profile with parameter slots, never an
+//!   operator's live config. `scene-composition`
+//!   remains declared but unlanded: an instance of it
+//!   refuses by name.
+//!
 //! The ache law is mechanical, not prose-only: a fixed
 //! vocabulary of override claims (`FORBIDDEN_STEP_CLAIMS`)
 //! refuses by name (`BDR-ACHE`) wherever it appears in
@@ -2593,11 +2605,11 @@ fn validate_game_pattern(document: &Value) -> BdrResult<()> {
 pub const HAPTIC_FORMAT: &str = "haptic-template/1";
 
 /// The instance kinds the haptics structure of record
-/// admits. `character-profile` enrols in this landing
-/// (G2); `game-profile` (tranche G3) and
-/// `scene-composition` are declared by the structure,
-/// but their instance law has not landed — an instance
-/// of either refuses by name until it does.
+/// admits. `character-profile` enrols in the G2 landing
+/// and `game-profile` in the G3 landing;
+/// `scene-composition` is declared by the structure,
+/// but its instance law has not landed — an instance of
+/// it refuses by name until it does.
 pub const HAPTIC_KINDS: [&str; 3] = ["character-profile", "game-profile", "scene-composition"];
 
 /// The top-level fields of a `character-profile`
@@ -2614,6 +2626,66 @@ pub const HAPTIC_CHARACTER_PROFILE_FIELDS: [&str; 10] = [
     "provenance",
     "version",
 ];
+
+/// The top-level fields of a `game-profile` instance,
+/// in the structure's admitted order.
+pub const HAPTIC_GAME_PROFILE_FIELDS: [&str; 8] = [
+    "base_template",
+    "format",
+    "id",
+    "kind",
+    "parameters",
+    "profile",
+    "provenance",
+    "version",
+];
+
+/// The functions an `ache.game/v1` mapping may drive
+/// (`FUNCTIONS` in ache's `mcp/src/game.rs`): the gate's
+/// continuous and position functions. A different
+/// vocabulary from the pattern device classes below —
+/// game mappings name gate functions, patterns name
+/// pattern functions, and the two never mix.
+pub const HAPTIC_GAME_FUNCTIONS: [&str; 9] = [
+    "Depth",
+    "Fingering",
+    "Oscillate",
+    "Pump",
+    "Rotate",
+    "Stroke",
+    "Suction",
+    "Thrusting",
+    "Vibrate",
+];
+
+/// The event kinds of `ache.game/v1` (`KINDS` in ache's
+/// `game.rs`), as they appear in config.
+pub const HAPTIC_GAME_KINDS: [&str; 4] = ["position", "pulse", "set", "threshold_stop"];
+
+/// The declared-parameter types a game profile may use:
+/// `string` binds an identifier (a source id or a device
+/// id), `integer` binds a percent inside the position's
+/// own range, `path` binds the game surface's socket
+/// path.
+pub const HAPTIC_GAME_PARAM_TYPES: [&str; 3] = ["integer", "path", "string"];
+
+/// ache's game-surface bounds, restated from
+/// `mcp/src/game.rs` and `validate_game` in ache's
+/// `mcp/src/config.rs`: the enrolled profile is
+/// validated under the same law ache validates a live
+/// config under, with parameter slots in the per-title
+/// positions the structure's law names.
+pub const HAPTIC_GAME_TICK_MS_MIN: u64 = 100;
+pub const HAPTIC_GAME_TICK_MS_MAX: u64 = 1_000;
+pub const HAPTIC_GAME_SOURCES_MAX: usize = 16;
+pub const HAPTIC_GAME_MAPPINGS_MAX: usize = 64;
+pub const HAPTIC_GAME_SOURCE_ID_BYTES_MAX: usize = 64;
+pub const HAPTIC_GAME_EVENT_BYTES_MAX: usize = 64;
+pub const HAPTIC_GAME_DEVICE_BYTES_MAX: usize = 128;
+pub const HAPTIC_GAME_GAIN_MIN: u64 = 1;
+pub const HAPTIC_GAME_GAIN_MAX: u64 = 500;
+pub const HAPTIC_GAME_CEILING_MAX: u64 = 100;
+pub const HAPTIC_GAME_MAX_STRENGTH_MAX: u64 = 20;
 
 /// The device classes a character profile may address:
 /// ache's pattern function vocabulary (`Function::ALL`
@@ -2736,6 +2808,19 @@ fn validate_haptic_structure(document: &Value) -> BdrResult<()> {
             if admitted.iter().map(String::as_str).collect::<Vec<_>>() != enforced {
                 return Err(BdrError::field(format!(
                     "{ectx}: `fields` must admit exactly the character-profile field law"
+                )));
+            }
+        }
+        if name == "game-profile" {
+            // The same no-drift law for the kind whose
+            // instance law lands with this tranche (G3).
+            let mut admitted = fields.clone();
+            admitted.sort();
+            let mut enforced: Vec<&str> = HAPTIC_GAME_PROFILE_FIELDS.to_vec();
+            enforced.sort();
+            if admitted.iter().map(String::as_str).collect::<Vec<_>>() != enforced {
+                return Err(BdrError::field(format!(
+                    "{ectx}: `fields` must admit exactly the game-profile field law"
                 )));
             }
         }
@@ -3089,11 +3174,416 @@ fn validate_haptic_character_profile(document: &Value) -> BdrResult<()> {
     Ok(())
 }
 
+/// One declared parameter of a game profile, with its
+/// reference accounting: a parameter nothing references
+/// is a slot no title can fill, and refuses.
+struct HapticGameParam {
+    name: String,
+    ptype: String,
+    referenced: bool,
+}
+
+/// A `$param.<name>` slot reference, in the cookbook
+/// binding shape: the string names a declared parameter
+/// of the game profile. Any other string is a literal.
+fn haptic_param_ref(value: &str) -> Option<&str> {
+    value
+        .strip_prefix("$param.")
+        .filter(|name| !name.is_empty())
+}
+
+/// ache's identifier law (`validate_ident` in ache's
+/// `mcp/src/config.rs`): 1..=max bytes, no control
+/// characters.
+fn haptic_game_ident(value: &str, max: usize, ctx: &str) -> BdrResult<()> {
+    if value.is_empty() || value.len() > max || value.chars().any(char::is_control) {
+        return Err(BdrError::field(format!(
+            "{ctx}: must be 1..={max} bytes with no control characters"
+        )));
+    }
+    Ok(())
+}
+
+/// Resolve one slot-capable position: a `$param.<name>`
+/// reference to a declared parameter of the expected
+/// type (the reference recorded; the position's identity
+/// key is `param:<name>`), or a literal (its own key).
+/// Two positions name the same source or device iff
+/// their keys are equal — the identity law the mapping
+/// resolution and duplicate checks run on.
+fn haptic_game_slot(
+    value: &str,
+    params: &mut [HapticGameParam],
+    expected_type: &str,
+    ctx: &str,
+) -> BdrResult<String> {
+    match haptic_param_ref(value) {
+        Some(name) => {
+            let param = params.iter_mut().find(|p| p.name == name).ok_or_else(|| {
+                BdrError::field(format!(
+                    "{ctx}: parameter slot `$param.{name}` names no declared parameter"
+                ))
+            })?;
+            if param.ptype != expected_type {
+                return Err(BdrError::field(format!(
+                    "{ctx}: parameter `{name}` is declared `{}` but this position binds a `{expected_type}`",
+                    param.ptype
+                )));
+            }
+            param.referenced = true;
+            Ok(format!("param:{name}"))
+        }
+        None => Ok(value.to_string()),
+    }
+}
+
+/// An integer field that may instead carry an integer
+/// parameter slot (the gain position): an in-range
+/// integer, or a `$param.` reference to an
+/// integer-declared parameter.
+fn haptic_game_int_or_slot(
+    obj: &Map<String, Value>,
+    field: &str,
+    min: u64,
+    max: u64,
+    params: &mut [HapticGameParam],
+    ctx: &str,
+) -> BdrResult<()> {
+    match obj.get(field) {
+        Some(Value::String(text)) => {
+            if haptic_param_ref(text).is_none() {
+                return Err(BdrError::field(format!(
+                    "{ctx}: `{field}` must be an integer in {min}..={max} or a `$param.` slot"
+                )));
+            }
+            haptic_game_slot(text, params, "integer", &format!("{ctx}.{field}"))?;
+            Ok(())
+        }
+        Some(_) => {
+            let value = haptic_pattern_int(obj, field, true, 0, ctx)?;
+            if !(min..=max).contains(&value) {
+                return Err(BdrError::field(format!(
+                    "{ctx}: `{field}` {value} is outside {min}..={max}"
+                )));
+            }
+            Ok(())
+        }
+        None => Err(BdrError::field(format!("{ctx}: missing field `{field}`"))),
+    }
+}
+
+/// A `game-profile` instance: one `ache.game/v1` adapter
+/// profile — the `[game]` fragment's sources and
+/// mappings, validated under ache's own config law
+/// (`validate_game` in ache's `mcp/src/config.rs`) —
+/// with its per-title values carried as declared
+/// parameters and `$param.` slots, never as an
+/// operator's live config (the structure's law for this
+/// kind). The parameter positions are the ones the
+/// alignment names: socket path, source id, device ids,
+/// gains. Everything else — the event vocabulary, the
+/// kinds, the functions, the per-mapping caps, the
+/// source ceiling — is the profile's authored content
+/// and enrols as literal values under ache's bounds.
+fn validate_haptic_game_profile(document: &Value) -> BdrResult<()> {
+    let ctx = "haptic-game-profile";
+    let obj = document.as_object().expect("envelope checked object");
+    // The ache-claims scan runs first, before field
+    // law (the character-profile ordering): an override
+    // claim refuses as what it is (BDR-ACHE), never as
+    // a generic unknown field.
+    scan_ache_claims(document, ctx)?;
+    exact_fields(obj, &HAPTIC_GAME_PROFILE_FIELDS, ctx)?;
+    let base_ref = req_obj(obj, "base_template", ctx)?;
+    exact_fields(
+        base_ref,
+        &["format", "id", "sha256"],
+        &format!("{ctx}.base_template"),
+    )?;
+    req_str(base_ref, "id", &format!("{ctx}.base_template"))?;
+    let base_format = req_str(base_ref, "format", &format!("{ctx}.base_template"))?;
+    if base_format != HAPTIC_FORMAT {
+        return Err(BdrError::field(format!(
+            "{ctx}.base_template: `format` must be `{HAPTIC_FORMAT}`, got `{base_format}`"
+        )));
+    }
+    req_sha256(base_ref, "sha256", &format!("{ctx}.base_template"))?;
+
+    // The declared parameters, in the cookbook shape
+    // ({name, type, required, description}): unique
+    // snake-case names, a type from this kind's
+    // vocabulary, a boolean `required`, a non-empty
+    // description.
+    let raw_params = req_arr(obj, "parameters", ctx)?;
+    let mut params: Vec<HapticGameParam> = Vec::new();
+    for (i, parameter) in raw_params.iter().enumerate() {
+        let pctx = format!("{ctx}.parameters[{i}]");
+        let parameter = parameter
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{pctx}: must be an object")))?;
+        exact_fields(
+            parameter,
+            &["description", "name", "required", "type"],
+            &pctx,
+        )?;
+        let name = req_str(parameter, "name", &pctx)?.to_string();
+        if name.len() > 64
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            || name.bytes().next().is_some_and(|b| b.is_ascii_digit())
+        {
+            return Err(BdrError::field(format!(
+                "{pctx}: parameter name `{name}` must be 1..=64 bytes of [a-z0-9_], not starting with a digit"
+            )));
+        }
+        if params.iter().any(|p| p.name == name) {
+            return Err(BdrError::field(format!(
+                "{pctx}: duplicate parameter `{name}`"
+            )));
+        }
+        let ptype = req_str(parameter, "type", &pctx)?.to_string();
+        if !HAPTIC_GAME_PARAM_TYPES.contains(&ptype.as_str()) {
+            return Err(BdrError::field(format!(
+                "{pctx}: unknown parameter type `{ptype}` (one of {})",
+                HAPTIC_GAME_PARAM_TYPES.join(", ")
+            )));
+        }
+        if parameter.get("required").and_then(Value::as_bool).is_none() {
+            return Err(BdrError::field(format!(
+                "{pctx}: `required` must be a boolean"
+            )));
+        }
+        req_str(parameter, "description", &pctx)?;
+        params.push(HapticGameParam {
+            name,
+            ptype,
+            referenced: false,
+        });
+    }
+
+    let profile = req_obj(obj, "profile", ctx)?;
+    let pctx = format!("{ctx}.profile");
+    exact_fields(
+        profile,
+        &["enabled", "mappings", "socket", "sources", "tick_ms"],
+        &pctx,
+    )?;
+    // An enrolled game profile is the enabled form of
+    // the fragment: a disabled fragment is an operator's
+    // live-config state, not a template.
+    if profile.get("enabled") != Some(&Value::Bool(true)) {
+        return Err(BdrError::field(format!(
+            "{pctx}: `enabled` must be true — an enrolled game profile is the enabled form of the fragment; a disabled fragment is an operator's live-config state, not a template"
+        )));
+    }
+    let tick_ms = haptic_pattern_int(profile, "tick_ms", true, 0, &pctx)?;
+    if !(HAPTIC_GAME_TICK_MS_MIN..=HAPTIC_GAME_TICK_MS_MAX).contains(&tick_ms) {
+        return Err(BdrError::field(format!(
+            "{pctx}: `tick_ms` {tick_ms} is outside {}..={}",
+            HAPTIC_GAME_TICK_MS_MIN, HAPTIC_GAME_TICK_MS_MAX
+        )));
+    }
+    // The socket path is a per-title value: a slot,
+    // never a literal — an enrolled template carries no
+    // operator's machine path.
+    let socket = req_str(profile, "socket", &pctx)?;
+    if haptic_param_ref(socket).is_none() {
+        return Err(BdrError::field(format!(
+            "{pctx}.socket: `{socket}` is a literal — the socket path is a per-title value and enrols as a `$param.` slot, never as an operator's live config"
+        )));
+    }
+    haptic_game_slot(socket, &mut params, "path", &format!("{pctx}.socket"))?;
+
+    // Sources: at most ache's SOURCES_MAX, ids unique
+    // by key, gain an in-range integer or an integer
+    // slot, ceiling the profile's authored cap.
+    let raw_sources = req_arr(profile, "sources", &pctx)?;
+    if raw_sources.len() > HAPTIC_GAME_SOURCES_MAX {
+        return Err(BdrError::field(format!(
+            "{pctx}.sources: at most {} sources",
+            HAPTIC_GAME_SOURCES_MAX
+        )));
+    }
+    let mut sources: Vec<(String, u64)> = Vec::new();
+    for (i, source) in raw_sources.iter().enumerate() {
+        let sctx = format!("{pctx}.sources[{i}]");
+        let source = source
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{sctx}: must be an object")))?;
+        exact_fields(source, &["ceiling_percent", "gain_percent", "id"], &sctx)?;
+        let id = req_str(source, "id", &sctx)?;
+        let id_key = match haptic_param_ref(id) {
+            Some(_) => haptic_game_slot(id, &mut params, "string", &format!("{sctx}.id"))?,
+            None => {
+                haptic_game_ident(id, HAPTIC_GAME_SOURCE_ID_BYTES_MAX, &format!("{sctx}.id"))?;
+                id.to_string()
+            }
+        };
+        if sources.iter().any(|(key, _)| *key == id_key) {
+            return Err(BdrError::field(format!(
+                "{sctx}: source `{id}` is registered twice"
+            )));
+        }
+        haptic_game_int_or_slot(
+            source,
+            "gain_percent",
+            HAPTIC_GAME_GAIN_MIN,
+            HAPTIC_GAME_GAIN_MAX,
+            &mut params,
+            &sctx,
+        )?;
+        let ceiling = haptic_pattern_int(source, "ceiling_percent", true, 0, &sctx)?;
+        if ceiling > HAPTIC_GAME_CEILING_MAX {
+            return Err(BdrError::field(format!(
+                "{sctx}: `ceiling_percent` {ceiling} is outside 0..={}",
+                HAPTIC_GAME_CEILING_MAX
+            )));
+        }
+        sources.push((id_key, ceiling));
+    }
+
+    // Mappings: at most ache's MAPPINGS_MAX, each
+    // resolved against a registered source, under
+    // ache's per-field law and its duplicate rule.
+    let raw_mappings = req_arr(profile, "mappings", &pctx)?;
+    if raw_mappings.len() > HAPTIC_GAME_MAPPINGS_MAX {
+        return Err(BdrError::field(format!(
+            "{pctx}.mappings: at most {} mappings",
+            HAPTIC_GAME_MAPPINGS_MAX
+        )));
+    }
+    let mut mapping_keys: Vec<(String, String, String, String, String)> = Vec::new();
+    for (i, mapping) in raw_mappings.iter().enumerate() {
+        let mctx = format!("{pctx}.mappings[{i}]");
+        let mapping = mapping
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{mctx}: must be an object")))?;
+        fields_within(
+            mapping,
+            &[
+                "device",
+                "event",
+                "function",
+                "kind",
+                "max_strength",
+                "source",
+                "threshold_percent",
+            ],
+            &mctx,
+        )?;
+        for field in ["device", "event", "function", "kind", "source"] {
+            if !mapping.contains_key(field) {
+                return Err(BdrError::field(format!("{mctx}: missing field `{field}`")));
+            }
+        }
+        let source_ref = req_str(mapping, "source", &mctx)?;
+        let source_key = match haptic_param_ref(source_ref) {
+            Some(_) => {
+                haptic_game_slot(source_ref, &mut params, "string", &format!("{mctx}.source"))?
+            }
+            None => source_ref.to_string(),
+        };
+        let ceiling = sources
+            .iter()
+            .find(|(key, _)| *key == source_key)
+            .map(|(_, ceiling)| *ceiling)
+            .ok_or_else(|| {
+                BdrError::field(format!(
+                    "{mctx}.source: `{source_ref}` is not a registered source"
+                ))
+            })?;
+        let event = req_str(mapping, "event", &mctx)?;
+        if haptic_param_ref(event).is_some() {
+            return Err(BdrError::field(format!(
+                "{mctx}.event: `{event}` is a parameter slot — an event name is the game's declared vocabulary, not a per-title value"
+            )));
+        }
+        haptic_game_ident(event, HAPTIC_GAME_EVENT_BYTES_MAX, &format!("{mctx}.event"))?;
+        let kind = req_str(mapping, "kind", &mctx)?;
+        if !HAPTIC_GAME_KINDS.contains(&kind) {
+            return Err(BdrError::field(format!(
+                "{mctx}.kind: `{kind}` is not one of {}",
+                HAPTIC_GAME_KINDS.join(", ")
+            )));
+        }
+        let device = req_str(mapping, "device", &mctx)?;
+        let device_key = match haptic_param_ref(device) {
+            Some(_) => haptic_game_slot(device, &mut params, "string", &format!("{mctx}.device"))?,
+            None => {
+                haptic_game_ident(
+                    device,
+                    HAPTIC_GAME_DEVICE_BYTES_MAX,
+                    &format!("{mctx}.device"),
+                )?;
+                device.to_string()
+            }
+        };
+        let function = req_str(mapping, "function", &mctx)?;
+        if !HAPTIC_GAME_FUNCTIONS.contains(&function) {
+            return Err(BdrError::field(format!(
+                "{mctx}.function: `{function}` is not one of {}",
+                HAPTIC_GAME_FUNCTIONS.join(", ")
+            )));
+        }
+        let max_strength = haptic_pattern_int(mapping, "max_strength", false, 20, &mctx)?;
+        if max_strength > HAPTIC_GAME_MAX_STRENGTH_MAX {
+            return Err(BdrError::field(format!(
+                "{mctx}: `max_strength` {max_strength} is outside 0..={}",
+                HAPTIC_GAME_MAX_STRENGTH_MAX
+            )));
+        }
+        let threshold = haptic_pattern_int(mapping, "threshold_percent", false, 100, &mctx)?;
+        if threshold > HAPTIC_GAME_CEILING_MAX {
+            return Err(BdrError::field(format!(
+                "{mctx}: `threshold_percent` {threshold} is outside 0..={}",
+                HAPTIC_GAME_CEILING_MAX
+            )));
+        }
+        // ache's reachability law: a threshold_stop
+        // threshold above the source's ceiling can never
+        // be reached — readings above the cap are
+        // refused — so the mapping is refused here too.
+        if kind == "threshold_stop" && threshold > ceiling {
+            return Err(BdrError::field(format!(
+                "{mctx}.threshold_percent: threshold {threshold} can never be reached: source `{source_ref}` is capped at {ceiling}% and its readings are refused above the cap"
+            )));
+        }
+        let key = (
+            source_key,
+            event.to_string(),
+            kind.to_string(),
+            device_key,
+            function.to_string(),
+        );
+        if mapping_keys.contains(&key) {
+            return Err(BdrError::field(format!(
+                "{mctx}: the same mapping is declared twice"
+            )));
+        }
+        mapping_keys.push(key);
+    }
+
+    // Every declared parameter must be referenced: a
+    // parameter nothing references is a slot no title
+    // can fill.
+    for param in &params {
+        if !param.referenced {
+            return Err(BdrError::field(format!(
+                "{ctx}.parameters: parameter `{}` is declared but never referenced by the profile",
+                param.name
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The haptics family's intrinsic pass, dispatched on
 /// the document's `kind`: the structure, the
-/// character-profile kind that enrols in this landing,
-/// and the declared kinds whose instance law has not
-/// landed (refused by name).
+/// character-profile kind (landing G2), the
+/// game-profile kind (landing G3), and the declared
+/// kind whose instance law has not landed (refused
+/// by name).
 fn validate_haptic(document: &Value) -> BdrResult<()> {
     let obj = document.as_object().expect("envelope checked object");
     let kind = obj
@@ -3103,8 +3593,9 @@ fn validate_haptic(document: &Value) -> BdrResult<()> {
     match kind {
         "structure" => validate_haptic_structure(document),
         "character-profile" => validate_haptic_character_profile(document),
-        "game-profile" | "scene-composition" => Err(BdrError::field(format!(
-            "haptic-template: kind `{kind}` is declared by the structure but its instance law has not landed — only `character-profile` instances enrol in this landing"
+        "game-profile" => validate_haptic_game_profile(document),
+        "scene-composition" => Err(BdrError::field(format!(
+            "haptic-template: kind `{kind}` is declared by the structure but its instance law has not landed — only `character-profile` and `game-profile` instances enrol"
         ))),
         other => Err(BdrError::field(format!(
             "haptic-template: unknown kind `{other}`"
