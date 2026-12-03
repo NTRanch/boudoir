@@ -1,0 +1,57 @@
+{
+  "base_template": {
+    "format": "garment-template/2",
+    "id": "prima-outfit-ivory-blouse",
+    "sha256": "4282d41baad1b6c536e42ab306b60cb5b4deaf02712a6446adf35c9efc19f74c"
+  },
+  "body": {
+    "id": "prima-body",
+    "sha256": "5853edc272dc3797a07d7df612cd3a8f7a0a4ec6811b1a1b7ee34c4f234fe1be"
+  },
+  "format": "garment-instance/1",
+  "id": "prima-blouse-instance",
+  "provenance": {
+    "date": "2026-12-03",
+    "record": "workspace/garment-state-effects-20261203/STRAPSLIP-CURE-RECORD.md",
+    "source_workflow": "garment state-effects programme S1 fixture authoring (boudoir garment-build)"
+  },
+  "rest_state": {
+    "channels": {
+      "Grm_Blouse_StrapSlipR": 0.0
+    },
+    "state": "worn"
+  },
+  "states": [
+    {
+      "state": "worn",
+      "table": [
+        {
+          "panel": "blouse",
+          "shell": "Torso",
+          "expect": "contact",
+          "depth_m": [
+            -0.01,
+            -0.007
+          ],
+          "negatives": "nonzero"
+        }
+      ]
+    },
+    {
+      "state": "displaced",
+      "table": [
+        {
+          "panel": "blouse",
+          "shell": "Torso",
+          "expect": "contact",
+          "depth_m": [
+            -0.01,
+            -0.007
+          ],
+          "negatives": "nonzero"
+        }
+      ]
+    }
+  ],
+  "version": 3
+}
