@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(239));
+    assert_eq!(census["checked"], json!(241));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(239));
+    assert_eq!(a["count"], json!(241));
 }
 
 #[test]
@@ -1562,6 +1562,118 @@ fn haptic_game_profile_tampered_read_refused() {
     let store = Store::open(&dir).expect("store opens");
     let err = store
         .get_document("rhythm-game-profile")
+        .expect_err("tampered freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+}
+
+// ----------------------------------------------------------------
+// The game-declaration format (alignment tranche G4)
+// ----------------------------------------------------------------
+
+#[test]
+fn game_declaration_present_and_valid() {
+    // The declaration structure and Strobe's
+    // declaration are enrolled; each validates through
+    // the tool surface. The freeze table of record is
+    // G4-RECORD.md.
+    let mut store = shipped();
+    for id in ["game-declaration-structure", "strobe-game-declaration"] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+    }
+}
+
+#[test]
+fn game_declaration_malformed_refused() {
+    // CONTROL: an event kind outside the game surface's
+    // vocabulary refuses by name (BDR-FIELD).
+    let mut document = shipped_doc("strobe-game-declaration");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-declaration-malformed"));
+    obj["events"][0]["kind"] = json!("blink");
+    let (_dir, out) = enrol_into_scratch("declaration-malformed", document, "nsfw");
+    let err = out.expect_err("malformed declaration must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("blink"),
+        "refusal names the kind: {}",
+        err.message
+    );
+}
+
+#[test]
+fn game_declaration_override_claim_refused() {
+    // CONTROL: an ache override claim nested inside the
+    // source binding refuses by name (BDR-ACHE) — the
+    // declaration is data under ache's gate.
+    let mut document = shipped_doc("strobe-game-declaration");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-declaration-override"));
+    obj["source"]["set_ceiling"] = json!(5);
+    let (_dir, out) = enrol_into_scratch("declaration-override", document, "nsfw");
+    let err = out.expect_err("override claim must be refused");
+    assert_eq!(err.code, "BDR-ACHE", "got: {}", err.message);
+    assert!(
+        err.message.contains("set_ceiling"),
+        "refusal names the key: {}",
+        err.message
+    );
+}
+
+#[test]
+fn game_declaration_uncovered_event_refused() {
+    // CONTROL: an event the bound profile does not map
+    // refuses by name (BDR-FIELD) — the relational pass
+    // checks the declaration against the profile, never
+    // trusts it.
+    let mut document = shipped_doc("strobe-game-declaration");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-declaration-uncovered"));
+    obj["events"].as_array_mut().expect("events").push(json!({
+        "name": "scene.glow",
+        "kind": "set",
+        "semantics": "A glow level the bound profile never maps."
+    }));
+    let (_dir, out) = enrol_into_scratch("declaration-uncovered", document, "nsfw");
+    let err = out.expect_err("uncovered event must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("scene.glow"),
+        "refusal names the event: {}",
+        err.message
+    );
+}
+
+#[test]
+fn game_declaration_citation_drift_refused() {
+    // CONTROL: a game_profile citation whose freeze has
+    // drifted from the enrolled profile refuses by name
+    // (BDR-FREEZE).
+    let mut document = shipped_doc("strobe-game-declaration");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-declaration-drift"));
+    obj["game_profile"]["sha256"] = json!("0".repeat(64));
+    let (_dir, out) = enrol_into_scratch("declaration-drift", document, "nsfw");
+    let err = out.expect_err("drifted citation must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+}
+
+#[test]
+fn game_declaration_tampered_read_refused() {
+    // CONTROL: tamper the enrolled declaration on disk;
+    // the read refuses by name (BDR-FREEZE), never
+    // serving the tampered bytes.
+    let dir = temp_dir("declaration-badfreeze");
+    copy_tree(Path::new("catalogue"), &dir);
+    let target = dir.join("templates/strobe-game-declaration.json");
+    let text = fs::read_to_string(&target).expect("read declaration");
+    let tampered = text.replacen("scene.intensity", "scene.intensitx", 1);
+    assert_ne!(text, tampered, "the tamper must change the file");
+    fs::write(&target, tampered).expect("write tampered");
+    let store = Store::open(&dir).expect("store opens");
+    let err = store
+        .get_document("strobe-game-declaration")
         .expect_err("tampered freeze must be refused");
     assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
 }

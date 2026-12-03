@@ -221,7 +221,7 @@ family law, census-with-rollback) is identical on both faces.
 <details>
 <summary><strong>Versioning</strong></summary>
 
-Development register: **0.11.0** (two-register versioning — the
+Development register: **0.12.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 0.10.0 lands the haptics family (`haptic-template/1`): the
 haptic structure and the fleet's 18 ache character profiles
@@ -231,6 +231,12 @@ alignment tranche G2). Catalogue 215 → 234.
 `ache.game/v1` adapter profiles enrolled with their
 per-title values as declared parameters (openble-ache
 alignment tranche G3). Catalogue 234 → 239.
+0.12.0 lands the game-declaration format
+(`ache-game-declaration/1`): a game's frozen
+declaration of its `ache.game/v1` surface, binding
+an enrolled game profile by freeze — Strobe's
+declaration is the first enrolment (openble-ache
+alignment tranche G4). Catalogue 239 → 241.
 
 </details>
 

@@ -898,3 +898,57 @@ anywhere in the document, before field law runs, as
 for character profiles. `scene-composition` remains
 declared but unlanded: an instance of it refuses by
 name.
+
+### `ache-game-declaration/1` — the game declaration (G4, 2026-12-03)
+
+The haptics family's second format is the game's half
+of the alignment's declaration split: where a
+`game-profile` instance is the adapter template (the
+operator's half, authored once per adapter shape), a
+**declaration** is the document a *game* ships — its
+`ache.game/v1` surface as one frozen,
+provenance-carrying, reviewable artefact. Its own
+structure document (`game-declaration-structure`,
+`kind: "structure"`) enrols against nothing and
+admits the one instance kind, `declaration`,
+restating the game surface's vocabularies (the four
+event kinds, the nine gate functions) under a
+no-drift law.
+
+A declaration carries: the game's title; a
+`game_profile` citation binding one enrolled
+game-profile instance **by freeze hash**; the
+concrete `source` registration the game proposes for
+that profile's one source — its id fills the
+profile's source slot (or equals its literal), its
+gain follows the same rule, and its ceiling may not
+exceed the profile's authored ceiling; the game's
+whole event vocabulary (`events`: name, kind, and a
+`semantics` statement of the value's meaning on the
+0..=1 scale — a `pulse` may shape its own
+`duration_ms`; a `threshold_stop` event *is* a
+threshold channel, a reading the game streams whose
+semantics state what the reading measures); and
+`device_functions`, the gate functions its events
+require of a device. The binding is **checked against
+the profile, never trusted**: at enrolment and at
+every census the store resolves the citation (absent,
+pending, or freeze-drifted profiles refuse by name —
+`BDR-NOTFOUND` / `BDR-PENDING` / `BDR-FREEZE`) and the
+relational pass verifies that every declared event is
+covered by a profile mapping of the same name and
+kind, that the source binding honours the profile's
+slots and ceiling, and that the stated device
+functions are exactly the functions the covering
+mappings require. Identifier, gain, ceiling, and cap
+ranges mirror ache's config law, as for game
+profiles; the `BDR-ACHE` override vocabulary refuses
+anywhere in the document. A declaration is
+config-time data: boudoir serves it, never executes
+it; `ache_program_load` never sees it, and the
+boudoir→ache loader bridge refuses it by name with
+the other non-pattern kinds. First enrolment:
+`strobe-game-declaration` — Strobe's declaration
+binding the scene-sync profile, generated from the
+title's operator config of record and checked against
+its real event stream (the G1 fixtures).
