@@ -1,0 +1,128 @@
+{
+  "coverage": {
+    "hip": 0.55,
+    "torso": 0.6,
+    "upper_leg": 0.25
+  },
+  "format": "garment-template/2",
+  "id": "prima-outfit-ivory-blouse",
+  "kind": "outfit",
+  "materials": [
+    {
+      "slot": "blouse",
+      "style": "prima-blouse-ivory"
+    },
+    {
+      "slot": "trim",
+      "style": "prima-trim-dark"
+    },
+    {
+      "slot": "skirt",
+      "style": "prima-skirt-dark"
+    }
+  ],
+  "panels": [
+    {
+      "anchor_offset_m": 0.02,
+      "anchor_station": "circumference:bust",
+      "circumference": {
+        "body": "circumference:bust",
+        "offset_m": -0.008,
+        "scale": 1.0
+      },
+      "height": {
+        "body": "length:torso",
+        "scale": 0.66
+      },
+      "material": "blouse",
+      "name": "blouse"
+    },
+    {
+      "anchor_offset_m": 0.0,
+      "anchor_station": "circumference:waist",
+      "circumference": {
+        "body": "circumference:waist",
+        "offset_m": -0.005,
+        "scale": 1.0
+      },
+      "height": {
+        "const_m": 0.035
+      },
+      "material": "trim",
+      "name": "waist_trim"
+    },
+    {
+      "anchor_offset_m": -0.03,
+      "anchor_station": "circumference:waist",
+      "circumference": {
+        "body": "circumference:waist",
+        "scale": 1.02
+      },
+      "height": {
+        "body": "length:leg",
+        "scale_param": "skirt_length"
+      },
+      "material": "skirt",
+      "name": "skirt"
+    }
+  ],
+  "parameters": [
+    {
+      "default": 0.4,
+      "max": 1.0,
+      "min": 0.0,
+      "name": "skirt_length"
+    }
+  ],
+  "provenance": {
+    "class": "derived-from-canon",
+    "note": "GOVERNING outfit (Owner ruling: the portrait governs fully): ivory high-neck blouse + dark waist trim, replacing the teal scrubs in the finished model. PICTORIAL canon: all panel dimensions ESTIMATED/AUTHORED from the pictorial evidence, flagged per discipline. Footwear (white sneakers in the 2D design) has no panel kind in format /1 \u2014 named gap. E2E-4 cure 2026-12-01: skirt circumference re-derived from the waist (anchor station) quantity at the authored 1.02 ease; the hip binding was refused GWB-FIT on Prima (GARMENTS-RECORD \u00a75) and is now refused at parse by GTM-STATION-BIND.",
+    "source": "/home/hatch/workspace/prima-canonical-base-20261124/A10.1-PRIMA-CANONICAL.md (sha256: c4336b4b3dfd881bd59855441ed687ab5fb0045d25626112fcdcd1cabd4c170a)"
+  },
+  "version": 1,
+  "state_anatomy": {
+    "displacements": [
+      {
+        "channel": "Grm_Blouse_StrapSlipR",
+        "panel": "blouse",
+        "region": {
+          "u": [
+            0.78,
+            1.0
+          ],
+          "v": [
+            0.85,
+            1.0
+          ]
+        },
+        "field": {
+          "kind": "surface_slide",
+          "dir_uv": [
+            1.0,
+            -0.35
+          ],
+          "max_slide_m": 0.04
+        },
+        "falloff": "smooth"
+      }
+    ],
+    "fasteners": [
+      {
+        "id": "waistband",
+        "kind": "continuous",
+        "panels": [
+          "blouse",
+          "waist_trim",
+          "skirt"
+        ]
+      },
+      {
+        "id": "neck_closure",
+        "kind": "clasp",
+        "panels": [
+          "blouse"
+        ]
+      }
+    ]
+  }
+}

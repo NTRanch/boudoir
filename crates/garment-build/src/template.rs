@@ -1,7 +1,15 @@
-//! The `garment-template/1`, `hair-template/1`, and
-//! `body-parameters/1` reader and binder — the clothing
-//! family's template law, homed in the garment-build crate
-//! on 2026-12-02. Lineage: ported from torogao-garment's
+//! The `garment-template/1`, `garment-template/2`,
+//! `hair-template/1`, and `body-parameters/1` reader and
+//! binder — the clothing family's template law, homed in
+//! the garment-build crate on 2026-12-02. `/2` is `/1` plus
+//! the optional `state_anatomy` block (garment state-effects
+//! programme S1, 2026-12-03): the declarations of what
+//! states a garment can be in — tear lines, displacement
+//! channels, fasteners, wet response — frozen with the
+//! pattern, because channel names are governed vocabulary.
+//! A `/2` template with no `state_anatomy` is a stateless
+//! garment and behaves exactly as `/1`; `/1` documents
+//! remain valid and refuse every state operation by name. Lineage: ported from torogao-garment's
 //! template reader (NTRanch-side, same estate; the garment
 //! programme's Lane A tooling of record) into boudoir's
 //! registry module, where it gained the E2E-4
@@ -204,7 +212,7 @@ impl<'a> Doc<'a> {
     }
 }
 
-fn valid_id(id: &str, ctx: &str) -> GarmentResult<()> {
+pub(crate) fn valid_id(id: &str, ctx: &str) -> GarmentResult<()> {
     let ok = !id.is_empty()
         && id.len() <= 64
         && id
@@ -629,17 +637,607 @@ pub struct Panel {
     pub material: String,
 }
 
+// --- state anatomy (garment-template/2) --------------------------------------
+//
+// The declarations of what states a garment can be in
+// (DESIGN.md §2 of the garment state-effects programme).
+// Anatomy is a property of the pattern: a tear line runs
+// along a seam the pattern has, a displacement channel
+// names panels the pattern defines, a fastener is a
+// construction element — so the declarations freeze with
+// the template, and state channels everywhere else (the
+// instance document, clips) validate against them. Each
+// block is optional; absence declares the effect does not
+// exist for this garment. All scalars are range-checked at
+// read; a violation refuses naming the field and the
+// number (the family's GTM-BOUND pattern).
+
+/// One authored tear line: a polyline in the panel's
+/// parameter space ((u, v) = ring fraction × arc fraction,
+/// the loft's natural parameterization), the maximum lip
+/// separation at extent 1, and the fray band width.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TearDecl {
+    pub id: String,
+    pub panel: String,
+    pub line: Vec<[f64; 2]>,
+    pub lip_lift_m: f64,
+    pub fray_m: f64,
+}
+
+/// One displacement channel: a governed `Grm_` name, the
+/// panel region it moves, and the field rule the builder
+/// generates the morph from (S2's machinery; S1 carries
+/// the declaration and its law only).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DisplacementDecl {
+    pub channel: String,
+    pub panel: String,
+    pub region_u: [f64; 2],
+    pub region_v: [f64; 2],
+    /// Field kind — a closed set; `surface_slide` (follow
+    /// the body surface) is the only kind `/2` names.
+    pub field_kind: String,
+    pub dir_uv: [f64; 2],
+    pub max_slide_m: f64,
+    /// Region-edge falloff law — a closed set; `smooth` is
+    /// the only law `/2` names.
+    pub falloff: String,
+}
+
+/// One fastener: a construction element whose opening
+/// drives the don/doff state machine's `loosened` state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FastenerDecl {
+    pub id: String,
+    /// continuous | clasp | strap (closed set).
+    pub kind: String,
+    pub panels: Vec<String>,
+}
+
+/// The wet response block: the material curves at wet = 1
+/// and the cling geometry term. `cling_channel` names the
+/// generated cling morph's channel (DESIGN §3.2: cling is
+/// declared here, not in the displacements list, because
+/// the wet scalar drives it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WetDecl {
+    /// Albedo multiplier at wet = 1, per material slot.
+    pub darken: f64,
+    /// Dry end of the dry→wet roughness range.
+    pub roughness_hi: f64,
+    /// Wet end of the dry→wet roughness range.
+    pub roughness_lo: f64,
+    /// Fraction of panel offset closed at wet = 1.
+    pub cling_max: f64,
+    /// Thin-surface transmission term at wet = 1.
+    pub translucency: f64,
+    pub cling_channel: Option<String>,
+}
+
+/// A template's whole state anatomy. An anatomy with no
+/// displacements and no cling channel declares no state
+/// channels; state operations against it refuse by name.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StateAnatomy {
+    pub tears: Vec<TearDecl>,
+    pub displacements: Vec<DisplacementDecl>,
+    pub fasteners: Vec<FastenerDecl>,
+    pub wet: Option<WetDecl>,
+}
+
+impl StateAnatomy {
+    /// Every governed state channel this anatomy declares:
+    /// the displacement channels, plus the wet block's
+    /// cling channel when one is named.
+    pub fn channels(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = self
+            .displacements
+            .iter()
+            .map(|d| d.channel.as_str())
+            .collect();
+        if let Some(w) = &self.wet {
+            if let Some(c) = &w.cling_channel {
+                out.push(c.as_str());
+            }
+        }
+        out
+    }
+
+    /// The displacement declaration for a channel, if the
+    /// anatomy declares one under that name.
+    pub fn displacement(&self, channel: &str) -> Option<&DisplacementDecl> {
+        self.displacements.iter().find(|d| d.channel == channel)
+    }
+}
+
+fn valid_channel_name(name: &str, ctx: &str) -> GarmentResult<()> {
+    let rest = name.strip_prefix("Grm_");
+    let ok = match rest {
+        Some(r) => {
+            !r.is_empty()
+                && name.len() <= 64
+                && r.chars()
+                    .next()
+                    .map(|c| c.is_ascii_alphabetic())
+                    .unwrap_or(false)
+                && r.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }
+        None => false,
+    };
+    if !ok {
+        return Err(refusal(
+            "GTM-ID",
+            format!(
+                "{ctx}: channel `{name}` is not a governed Grm_ name \
+                 (Grm_ + [A-Za-z][A-Za-z0-9_]*)"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn anatomy_panel(panels: &[Panel], name: &str, ctx: &str) -> GarmentResult<()> {
+    if panels.iter().any(|p| p.name == name) {
+        Ok(())
+    } else {
+        Err(refusal(
+            "GTM-STATE-PANEL",
+            format!(
+                "{ctx}: panel `{name}` is not declared by this template \
+                 (state anatomy names the pattern's own panels only)"
+            ),
+        ))
+    }
+}
+
+fn anatomy_number(d: &Doc<'_>, field: &str, lo: f64, hi: f64, ctx: &str) -> GarmentResult<f64> {
+    let v = d.number(field)?;
+    if !(lo <= v && v <= hi) {
+        return Err(refusal(
+            "GTM-BOUND",
+            format!("{ctx}: `{field}` is {v}, outside [{lo}, {hi}]"),
+        ));
+    }
+    Ok(v)
+}
+
+fn read_state_anatomy(raw: &Value, panels: &[Panel]) -> GarmentResult<StateAnatomy> {
+    let ctx = "state_anatomy";
+    let d = Doc::new(raw, ctx, &["tears", "displacements", "fasteners", "wet"])?;
+    let mut anatomy = StateAnatomy::default();
+    let mut channels: Vec<String> = Vec::new();
+
+    if let Some(raw_tears) = d.get("tears") {
+        let items = raw_tears
+            .as_array()
+            .ok_or_else(|| refusal("GTM-PARSE", "state_anatomy.tears: must be an array"))?;
+        if items.len() > 32 {
+            return Err(refusal(
+                "GTM-BOUND",
+                format!("state_anatomy.tears: {} over the 32 bound", items.len()),
+            ));
+        }
+        for (i, item) in items.iter().enumerate() {
+            let ictx = format!("state_anatomy.tears[{i}]");
+            let td = Doc::new(
+                item,
+                &ictx,
+                &["id", "panel", "line", "lip_lift_m", "fray_m"],
+            )?;
+            let id = td.string("id")?;
+            valid_id(&id, &ictx)?;
+            if anatomy.tears.iter().any(|t: &TearDecl| t.id == id) {
+                return Err(refusal(
+                    "GTM-ID",
+                    format!("{ictx}: duplicate tear id `{id}`"),
+                ));
+            }
+            let panel = td.string("panel")?;
+            anatomy_panel(panels, &panel, &ictx)?;
+            let line_raw = td.need("line")?;
+            let points = line_raw.as_array().ok_or_else(|| {
+                refusal(
+                    "GTM-PARSE",
+                    format!("{ictx}.line: must be an array of [u, v] points"),
+                )
+            })?;
+            if points.len() < 2 || points.len() > 64 {
+                return Err(refusal(
+                    "GTM-BOUND",
+                    format!(
+                        "{ictx}.line: {} points outside [2, 64] — a tear line is a polyline",
+                        points.len()
+                    ),
+                ));
+            }
+            let mut line = Vec::new();
+            for (j, point) in points.iter().enumerate() {
+                let pair = point.as_array().ok_or_else(|| {
+                    refusal(
+                        "GTM-PARSE",
+                        format!("{ictx}.line[{j}]: must be a [u, v] pair"),
+                    )
+                })?;
+                if pair.len() != 2 {
+                    return Err(refusal(
+                        "GTM-PARSE",
+                        format!("{ictx}.line[{j}]: must be a [u, v] pair"),
+                    ));
+                }
+                let (u, v) = (
+                    pair[0].as_f64().ok_or_else(|| {
+                        refusal("GTM-PARSE", format!("{ictx}.line[{j}]: u must be a number"))
+                    })?,
+                    pair[1].as_f64().ok_or_else(|| {
+                        refusal("GTM-PARSE", format!("{ictx}.line[{j}]: v must be a number"))
+                    })?,
+                );
+                if !u.is_finite()
+                    || !v.is_finite()
+                    || !(0.0..=1.0).contains(&u)
+                    || !(0.0..=1.0).contains(&v)
+                {
+                    return Err(refusal(
+                        "GTM-BOUND",
+                        format!(
+                            "{ictx}.line[{j}]: point [{u}, {v}] is outside the panel \
+                             parameter bounds [0, 1] x [0, 1]"
+                        ),
+                    ));
+                }
+                line.push([u, v]);
+            }
+            let lip_lift_m = td.number("lip_lift_m")?;
+            if !(0.0 < lip_lift_m && lip_lift_m <= 0.05) {
+                return Err(refusal(
+                    "GTM-BOUND",
+                    format!("{ictx}: `lip_lift_m` is {lip_lift_m}, outside (0, 0.05]"),
+                ));
+            }
+            let fray_m = anatomy_number(&td, "fray_m", 0.0, 0.02, &ictx)?;
+            anatomy.tears.push(TearDecl {
+                id,
+                panel,
+                line,
+                lip_lift_m,
+                fray_m,
+            });
+        }
+    }
+
+    if let Some(raw_disps) = d.get("displacements") {
+        let items = raw_disps
+            .as_array()
+            .ok_or_else(|| refusal("GTM-PARSE", "state_anatomy.displacements: must be an array"))?;
+        if items.len() > 32 {
+            return Err(refusal(
+                "GTM-BOUND",
+                format!(
+                    "state_anatomy.displacements: {} over the 32 bound",
+                    items.len()
+                ),
+            ));
+        }
+        for (i, item) in items.iter().enumerate() {
+            let ictx = format!("state_anatomy.displacements[{i}]");
+            let dd = Doc::new(
+                item,
+                &ictx,
+                &["channel", "panel", "region", "field", "falloff"],
+            )?;
+            let channel = dd.string("channel")?;
+            valid_channel_name(&channel, &ictx)?;
+            if channels.contains(&channel) {
+                return Err(refusal(
+                    "GTM-STATE-CHANNEL",
+                    format!("{ictx}: duplicate channel name `{channel}`"),
+                ));
+            }
+            let panel = dd.string("panel")?;
+            anatomy_panel(panels, &panel, &ictx)?;
+            let region = dd.sub("region", &["u", "v"])?;
+            let axis = |name: &str| -> GarmentResult<[f64; 2]> {
+                let raw = region.need(name)?;
+                let pair = raw.as_array().ok_or_else(|| {
+                    refusal(
+                        "GTM-PARSE",
+                        format!("{ictx}.region.{name}: must be a [lo, hi] pair"),
+                    )
+                })?;
+                if pair.len() != 2 {
+                    return Err(refusal(
+                        "GTM-PARSE",
+                        format!("{ictx}.region.{name}: must be a [lo, hi] pair"),
+                    ));
+                }
+                let (lo, hi) = (
+                    pair[0].as_f64().ok_or_else(|| {
+                        refusal(
+                            "GTM-PARSE",
+                            format!("{ictx}.region.{name}: lo must be a number"),
+                        )
+                    })?,
+                    pair[1].as_f64().ok_or_else(|| {
+                        refusal(
+                            "GTM-PARSE",
+                            format!("{ictx}.region.{name}: hi must be a number"),
+                        )
+                    })?,
+                );
+                if !lo.is_finite() || !hi.is_finite() || !(0.0 <= lo && lo < hi && hi <= 1.0) {
+                    return Err(refusal(
+                        "GTM-BOUND",
+                        format!(
+                            "{ictx}.region.{name}: [{lo}, {hi}] must satisfy \
+                             0 <= lo < hi <= 1 (panel parameter bounds)"
+                        ),
+                    ));
+                }
+                Ok([lo, hi])
+            };
+            let region_u = axis("u")?;
+            let region_v = axis("v")?;
+            let field = dd.sub("field", &["kind", "dir_uv", "max_slide_m"])?;
+            let field_kind = field.string("kind")?;
+            if field_kind != "surface_slide" {
+                return Err(refusal(
+                    "GTM-BOUND",
+                    format!(
+                        "{ictx}.field: kind `{field_kind}` is not admitted \
+                         (surface_slide is the closed set garment-template/2 names)"
+                    ),
+                ));
+            }
+            let dir_raw = field.need("dir_uv")?;
+            let dir_pair = dir_raw.as_array().ok_or_else(|| {
+                refusal(
+                    "GTM-PARSE",
+                    format!("{ictx}.field.dir_uv: must be a [du, dv] pair"),
+                )
+            })?;
+            if dir_pair.len() != 2 {
+                return Err(refusal(
+                    "GTM-PARSE",
+                    format!("{ictx}.field.dir_uv: must be a [du, dv] pair"),
+                ));
+            }
+            let (du, dv) = (
+                dir_pair[0].as_f64().ok_or_else(|| {
+                    refusal(
+                        "GTM-PARSE",
+                        format!("{ictx}.field.dir_uv: du must be a number"),
+                    )
+                })?,
+                dir_pair[1].as_f64().ok_or_else(|| {
+                    refusal(
+                        "GTM-PARSE",
+                        format!("{ictx}.field.dir_uv: dv must be a number"),
+                    )
+                })?,
+            );
+            if !du.is_finite()
+                || !dv.is_finite()
+                || !(-1.0..=1.0).contains(&du)
+                || !(-1.0..=1.0).contains(&dv)
+                || (du == 0.0 && dv == 0.0)
+            {
+                return Err(refusal(
+                    "GTM-BOUND",
+                    format!(
+                        "{ictx}.field.dir_uv: [{du}, {dv}] must lie in [-1, 1] x [-1, 1] \
+                         and not be the zero direction"
+                    ),
+                ));
+            }
+            let max_slide_m = field.number("max_slide_m")?;
+            if !(0.0 < max_slide_m && max_slide_m <= 0.5) {
+                return Err(refusal(
+                    "GTM-BOUND",
+                    format!("{ictx}.field: `max_slide_m` is {max_slide_m}, outside (0, 0.5]"),
+                ));
+            }
+            let falloff = dd.string("falloff")?;
+            if falloff != "smooth" {
+                return Err(refusal(
+                    "GTM-BOUND",
+                    format!(
+                        "{ictx}: falloff `{falloff}` is not admitted \
+                         (smooth is the closed set garment-template/2 names)"
+                    ),
+                ));
+            }
+            channels.push(channel.clone());
+            anatomy.displacements.push(DisplacementDecl {
+                channel,
+                panel,
+                region_u,
+                region_v,
+                field_kind,
+                dir_uv: [du, dv],
+                max_slide_m,
+                falloff,
+            });
+        }
+    }
+
+    if let Some(raw_fasteners) = d.get("fasteners") {
+        let items = raw_fasteners
+            .as_array()
+            .ok_or_else(|| refusal("GTM-PARSE", "state_anatomy.fasteners: must be an array"))?;
+        if items.len() > 32 {
+            return Err(refusal(
+                "GTM-BOUND",
+                format!("state_anatomy.fasteners: {} over the 32 bound", items.len()),
+            ));
+        }
+        for (i, item) in items.iter().enumerate() {
+            let ictx = format!("state_anatomy.fasteners[{i}]");
+            let fd = Doc::new(item, &ictx, &["id", "kind", "panels"])?;
+            let id = fd.string("id")?;
+            valid_id(&id, &ictx)?;
+            if anatomy.fasteners.iter().any(|f: &FastenerDecl| f.id == id) {
+                return Err(refusal(
+                    "GTM-ID",
+                    format!("{ictx}: duplicate fastener id `{id}`"),
+                ));
+            }
+            let kind = fd.string("kind")?;
+            if !["continuous", "clasp", "strap"].contains(&kind.as_str()) {
+                return Err(refusal(
+                    "GTM-BOUND",
+                    format!("{ictx}: fastener kind `{kind}` is not continuous | clasp | strap"),
+                ));
+            }
+            let panels_raw = fd.need("panels")?;
+            let panel_items = panels_raw.as_array().ok_or_else(|| {
+                refusal(
+                    "GTM-PARSE",
+                    format!("{ictx}.panels: must be an array of panel names"),
+                )
+            })?;
+            if panel_items.is_empty() || panel_items.len() > 16 {
+                return Err(refusal(
+                    "GTM-BOUND",
+                    format!(
+                        "{ictx}.panels: {} names outside [1, 16] — a fastener joins panels",
+                        panel_items.len()
+                    ),
+                ));
+            }
+            let mut fastener_panels: Vec<String> = Vec::new();
+            for raw_name in panel_items {
+                let name = raw_name.as_str().ok_or_else(|| {
+                    refusal("GTM-PARSE", format!("{ictx}.panels: names must be strings"))
+                })?;
+                anatomy_panel(panels, name, &ictx)?;
+                if fastener_panels.iter().any(|n| n == name) {
+                    return Err(refusal(
+                        "GTM-ID",
+                        format!("{ictx}.panels: panel `{name}` named twice"),
+                    ));
+                }
+                fastener_panels.push(name.to_string());
+            }
+            anatomy.fasteners.push(FastenerDecl {
+                id,
+                kind,
+                panels: fastener_panels,
+            });
+        }
+    }
+
+    if let Some(raw_wet) = d.get("wet") {
+        let wctx = "state_anatomy.wet";
+        let wd = Doc::new(
+            raw_wet,
+            wctx,
+            &[
+                "darken",
+                "roughness_hi",
+                "roughness_lo",
+                "cling_max",
+                "translucency",
+                "cling_channel",
+            ],
+        )?;
+        let darken = anatomy_number(&wd, "darken", 0.0, 1.0, wctx)?;
+        let roughness_hi = anatomy_number(&wd, "roughness_hi", 0.0, 1.0, wctx)?;
+        let roughness_lo = anatomy_number(&wd, "roughness_lo", 0.0, 1.0, wctx)?;
+        if roughness_lo > roughness_hi {
+            return Err(refusal(
+                "GTM-BOUND",
+                format!(
+                    "{wctx}: `roughness_lo` is {roughness_lo}, above `roughness_hi` \
+                     {roughness_hi} — the dry→wet range is [lo, hi]"
+                ),
+            ));
+        }
+        let cling_max = anatomy_number(&wd, "cling_max", 0.0, 1.0, wctx)?;
+        let translucency = anatomy_number(&wd, "translucency", 0.0, 1.0, wctx)?;
+        let cling_channel = wd.string_opt("cling_channel")?;
+        if let Some(channel) = &cling_channel {
+            valid_channel_name(channel, wctx)?;
+            if channels.contains(channel) {
+                return Err(refusal(
+                    "GTM-STATE-CHANNEL",
+                    format!("{wctx}: duplicate channel name `{channel}`"),
+                ));
+            }
+            channels.push(channel.clone());
+        }
+        anatomy.wet = Some(WetDecl {
+            darken,
+            roughness_hi,
+            roughness_lo,
+            cling_max,
+            translucency,
+            cling_channel,
+        });
+    }
+
+    Ok(anatomy)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct GarmentTemplate {
     pub id: String,
     pub version: u64,
+    /// The format token this template was read under:
+    /// `garment-template/1` or `garment-template/2`.
+    pub token: &'static str,
     pub kind: String,
     pub provenance: Provenance,
     pub parameters: Vec<Parameter>,
     pub panels: Vec<Panel>,
     pub materials: Vec<(String, String)>,
     pub coverage: BTreeMap<String, f64>,
+    /// `/2` only: the state anatomy, when the document
+    /// declares one. `None` — every `/1` template, and a
+    /// `/2` template with no `state_anatomy` block — is a
+    /// stateless garment: it behaves exactly as `/1` and
+    /// every state operation against it refuses by name.
+    pub state_anatomy: Option<StateAnatomy>,
     document: Value,
+}
+
+impl GarmentTemplate {
+    /// The displacement declaration for a state channel —
+    /// the template-level state operation. A stateless
+    /// template refuses by name (`GTM-STATELESS`); a
+    /// stateful template that does not declare the channel
+    /// refuses by name (`GTM-STATE-CHANNEL`).
+    pub fn displacement_channel(&self, channel: &str) -> GarmentResult<&DisplacementDecl> {
+        match &self.state_anatomy {
+            None => Err(refusal(
+                "GTM-STATELESS",
+                format!(
+                    "template `{}` is stateless ({} with no state_anatomy); \
+                     state channel `{channel}` refuses",
+                    self.id, self.token
+                ),
+            )),
+            Some(anatomy) => anatomy.displacement(channel).ok_or_else(|| {
+                refusal(
+                    "GTM-STATE-CHANNEL",
+                    format!(
+                        "template `{}` declares no displacement channel `{channel}`",
+                        self.id
+                    ),
+                )
+            }),
+        }
+    }
+
+    /// Whether this template's anatomy declares a state
+    /// channel under this name (a displacement channel or
+    /// the wet block's cling channel).
+    pub fn declares_channel(&self, channel: &str) -> bool {
+        match &self.state_anatomy {
+            None => false,
+            Some(anatomy) => anatomy.channels().contains(&channel),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -684,23 +1282,27 @@ fn read_header(d: &Doc<'_>) -> GarmentResult<(String, u64)> {
     Ok((id, version))
 }
 
-fn read_garment(value: &Value) -> GarmentResult<GarmentTemplate> {
+fn read_garment(value: &Value, token: &'static str) -> GarmentResult<GarmentTemplate> {
     let ctx = "garment-template";
-    let d = Doc::new(
-        value,
-        ctx,
-        &[
-            "format",
-            "id",
-            "version",
-            "kind",
-            "provenance",
-            "parameters",
-            "panels",
-            "materials",
-            "coverage",
-        ],
-    )?;
+    // Field-strict by token: `state_anatomy` is a `/2`
+    // field; a `/1` document carrying one refuses it as an
+    // unknown field — the version token is the mechanism,
+    // never a silent reinterpretation.
+    let mut allowed: Vec<&str> = vec![
+        "format",
+        "id",
+        "version",
+        "kind",
+        "provenance",
+        "parameters",
+        "panels",
+        "materials",
+        "coverage",
+    ];
+    if token == "garment-template/2" {
+        allowed.push("state_anatomy");
+    }
+    let d = Doc::new(value, ctx, &allowed)?;
     let (id, version) = read_header(&d)?;
     let kind = d.string("kind")?;
     if !["garment", "undergarment", "outfit"].contains(&kind.as_str()) {
@@ -875,15 +1477,22 @@ fn read_garment(value: &Value) -> GarmentResult<GarmentTemplate> {
         coverage.insert(region.clone(), v);
     }
 
+    let state_anatomy = match d.get("state_anatomy") {
+        Some(raw) => Some(read_state_anatomy(raw, &panels)?),
+        None => None,
+    };
+
     Ok(GarmentTemplate {
         id,
         version,
+        token,
         kind,
         provenance,
         parameters,
         panels,
         materials,
         coverage,
+        state_anatomy,
         document: value.clone(),
     })
 }
@@ -1014,11 +1623,21 @@ impl Template {
             .and_then(Value::as_str)
             .ok_or_else(|| refusal("GTM-PARSE", "template: missing string field `format`"))?;
         match format {
-            "garment-template/1" => Ok(Template::Garment(read_garment(value)?)),
+            "garment-template/1" => Ok(Template::Garment(read_garment(
+                value,
+                "garment-template/1",
+            )?)),
+            "garment-template/2" => Ok(Template::Garment(read_garment(
+                value,
+                "garment-template/2",
+            )?)),
             "hair-template/1" => Ok(Template::Hair(read_hair(value)?)),
             other => Err(refusal(
                 "GTM-FORMAT",
-                format!("format `{other}` is not garment-template/1 | hair-template/1"),
+                format!(
+                    "format `{other}` is not garment-template/1 | garment-template/2 \
+                     | hair-template/1"
+                ),
             )),
         }
     }
@@ -1039,8 +1658,18 @@ impl Template {
 
     pub fn format(&self) -> &'static str {
         match self {
-            Template::Garment(_) => "garment-template/1",
+            Template::Garment(g) => g.token,
             Template::Hair(_) => "hair-template/1",
+        }
+    }
+
+    /// The state anatomy of a garment template, when its
+    /// document declares one. Hair templates and stateless
+    /// garment templates return `None`.
+    pub fn state_anatomy(&self) -> Option<&StateAnatomy> {
+        match self {
+            Template::Garment(g) => g.state_anatomy.as_ref(),
+            Template::Hair(_) => None,
         }
     }
 

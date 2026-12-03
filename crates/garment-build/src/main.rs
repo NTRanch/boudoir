@@ -13,6 +13,12 @@
 //!   hash    a JSON document's freeze (dialect A or B)
 //!   behaviour  verify + summarise a garment-behaviour/1
 //!           document (the cloth behaviour spec, Lane GC C1)
+//!   template2  verify + summarise a garment-template/1|2
+//!           document (the /2 state anatomy, S1)
+//!   instance  verify + summarise a garment-instance/1
+//!           document; with --base <file> (or
+//!           --base-pending) the relational instance law
+//!           runs against the named base
 //!
 //! Inputs are always verified: the resolved document and the
 //! body document against their freezes of record, the body
@@ -46,7 +52,7 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> GwbResult<()> {
     let (cmd, rest) = args
         .split_first()
-        .ok_or_else(|| GwbError::field("usage: garment-build <draft|build|verify|check|hash|behaviour> [options]".into()))?;
+        .ok_or_else(|| GwbError::field("usage: garment-build <draft|build|verify|check|hash|behaviour|template2|instance> [options]".into()))?;
     let opts = parse_opts(rest);
     match cmd.as_str() {
         "draft" => cmd_draft(&opts),
@@ -55,6 +61,8 @@ fn run(args: &[String]) -> GwbResult<()> {
         "check" => cmd_check(&opts),
         "hash" => cmd_hash(&opts),
         "behaviour" => cmd_behaviour(&opts),
+        "template2" => cmd_template2(&opts),
+        "instance" => cmd_instance(&opts),
         other => Err(GwbError::field(format!("unknown subcommand `{other}`"))),
     }
 }
@@ -556,6 +564,148 @@ fn cmd_check(opts: &HashMap<String, String>) -> GwbResult<()> {
             format!("{} acceptance check(s) failed", failures.len()),
         ))
     }
+}
+
+/// Verify + summarise a garment template document
+/// (`garment-template/1` or `/2`). With `--freeze`, the
+/// document's freeze verifies first (dialect A or B, the
+/// family discipline); the typed reader then runs the
+/// full template law, `/2` state anatomy included. The
+/// freeze the reader computes over the parsed document
+/// is printed beside the loaded freeze — the twin-freeze
+/// surface: hand-edited JSON and reader-produced
+/// documents verify identically.
+fn cmd_template2(opts: &HashMap<String, String>) -> GwbResult<()> {
+    let text = read_text(&req(opts, "doc")?)?;
+    let loaded = match opts.get("freeze") {
+        Some(f) => verify_freeze(&text, f, "template document")?,
+        None => load_unpinned(&text)?,
+    };
+    let template = garment_build::template::Template::parse(&text)
+        .map_err(|e| GwbError::new(e.code, e.message.clone()))?;
+    println!(
+        "template2: {} ({}) version {}",
+        template.id(),
+        template.format(),
+        template.version()
+    );
+    println!(
+        "template2: freeze {} (dialect {}), reader freeze {}",
+        loaded.freeze,
+        loaded.dialect,
+        template.freeze_sha256()
+    );
+    if template.freeze_sha256() != loaded.freeze {
+        return Err(GwbError::freeze(format!(
+            "template reader freeze {} disagrees with the loaded freeze {}",
+            template.freeze_sha256(),
+            loaded.freeze
+        )));
+    }
+    match template.state_anatomy() {
+        Some(anatomy) => {
+            println!(
+                "template2: state anatomy: {} tears, {} displacements, {} fasteners, wet {}",
+                anatomy.tears.len(),
+                anatomy.displacements.len(),
+                anatomy.fasteners.len(),
+                if anatomy.wet.is_some() {
+                    "declared"
+                } else {
+                    "absent"
+                }
+            );
+            for d in &anatomy.displacements {
+                println!(
+                    "template2: channel {} on panel {} ({} slide to {:.3} m)",
+                    d.channel, d.panel, d.field_kind, d.max_slide_m
+                );
+            }
+            for t in &anatomy.tears {
+                println!(
+                    "template2: tear {} on panel {} ({} points, lip {:.4} m, fray {:.4} m)",
+                    t.id,
+                    t.panel,
+                    t.line.len(),
+                    t.lip_lift_m,
+                    t.fray_m
+                );
+            }
+            for f in &anatomy.fasteners {
+                println!(
+                    "template2: fastener {} ({}) joins {}",
+                    f.id,
+                    f.kind,
+                    f.panels.join(", ")
+                );
+            }
+            if let Some(w) = &anatomy.wet {
+                println!(
+                    "template2: wet darken {:.3}, roughness [{:.3}, {:.3}], cling {:.3}, translucency {:.3}{}",
+                    w.darken,
+                    w.roughness_lo,
+                    w.roughness_hi,
+                    w.cling_max,
+                    w.translucency,
+                    match &w.cling_channel {
+                        Some(c) => format!(", cling channel {c}"),
+                        None => String::new(),
+                    }
+                );
+            }
+        }
+        None => println!("template2: state anatomy (none — stateless garment)"),
+    }
+    Ok(())
+}
+
+/// Verify + summarise a `garment-instance/1` document.
+/// The intrinsic law always runs. The relational law
+/// (base resolution + anatomy binding) runs when the
+/// caller supplies the base: `--base <file>` resolves an
+/// enrolled base template document, `--base-pending`
+/// states the named base is a pending enrolment. With
+/// neither, the relational stage is reported NOT RUN —
+/// never silently passed (the `check` G4 discipline).
+fn cmd_instance(opts: &HashMap<String, String>) -> GwbResult<()> {
+    use garment_build::instance::{BaseResolution, InstanceDoc};
+    let text = read_text(&req(opts, "doc")?)?;
+    let loaded = match opts.get("freeze") {
+        Some(f) => verify_freeze(&text, f, "instance document")?,
+        None => load_unpinned(&text)?,
+    };
+    let doc = InstanceDoc::parse(loaded)?;
+    println!(
+        "instance: {} (base {} {}, body {})",
+        doc.id, doc.base_template.id, doc.base_template.format, doc.body.id
+    );
+    println!(
+        "instance: freeze {} (dialect {})",
+        doc.loaded.freeze, doc.loaded.dialect
+    );
+    println!(
+        "instance: rest state {} ({} channels at rest)",
+        doc.rest_state.state,
+        doc.rest_state.channels.len()
+    );
+    let (tables, rows) = doc.summary_counts();
+    println!("instance: {tables} state tables, {rows} G4-S rows");
+    if let Some(base_path) = opts.get("base") {
+        let base_text = read_text(base_path)?;
+        let base = garment_build::template::Template::parse(&base_text)
+            .map_err(|e| GwbError::new(e.code, e.message.clone()))?;
+        doc.verify_base(&BaseResolution::Enrolled(&base))?;
+        println!("instance: base law PASS (enrolled base {})", base.id());
+    } else if opts.contains_key("base-pending") {
+        doc.verify_base(&BaseResolution::Pending)?;
+        println!("instance: base law PASS (pending base)");
+    } else {
+        println!(
+            "instance: base law NOT RUN — no --base given \
+             (relational verdicts BDR-*/anatomy binding unverified)"
+        );
+    }
+    Ok(())
 }
 
 fn cmd_hash(opts: &HashMap<String, String>) -> GwbResult<()> {

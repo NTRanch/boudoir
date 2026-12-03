@@ -38,6 +38,13 @@
 //!   per class, plus the `toon-gloss/1` material treatment
 //!   block (C2). Spec of record: this repo's FORMATS.md,
 //!   "Clothing behaviour — `garment-behaviour/1`".
+//! - `instance`: the `garment-instance/1` document
+//!   (state-effects S1, 2026-12-03) — a boudoir instance
+//!   kind binding a frozen garment template (the `/2`
+//!   state anatomy in `template`) to a body, carrying the
+//!   rest state and the per-state G4-S declaration tables.
+//!   Spec of record: this repo's FORMATS.md,
+//!   "`garment-instance/1`".
 //! - `dialect_b`: the garment crates' native canonical writer
 //!   (C `%.18g` floats, `/` escaped), vendored from
 //!   torogao-garment's canonical module; dialect-B documents
@@ -59,6 +66,7 @@ pub mod dialect_b;
 pub mod draft;
 pub mod error;
 pub mod inputs;
+pub mod instance;
 pub mod mesh;
 pub mod template;
 

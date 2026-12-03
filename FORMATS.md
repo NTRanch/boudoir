@@ -40,6 +40,52 @@ reader, boudoir's port and its GTM-STATION-BIND law included);
 boudoir's module re-exports it, so the enrolled catalogue's own
 law executes here, from the crate.
 
+## Clothing state anatomy — `garment-template/2` (state-effects S1, 2026-12-03)
+
+`/2` is `/1` plus one optional block, `state_anatomy` — the
+template-frozen declarations the state machinery consumes
+(design of record: the garment state-effects programme's
+DESIGN.md §2). `/1` documents stay valid forever and are
+**stateless**: a `/1` document carrying `state_anatomy`
+refuses it as an unknown field (`GTM-FIELD` — the version
+token is the mechanism, never a silent reinterpretation),
+and any state operation against a stateless template (a
+`/1`, or a `/2` with no anatomy) refuses by name
+(`GTM-STATELESS`). A `/2` with no `state_anatomy` behaves
+exactly as `/1`.
+
+The block declares, all optional, at most 32 entries each:
+
+- `tears[]` — `{id, panel, line, lip_lift_m, fray_m}`: an
+  authored tear line in the panel's parameter space
+  (2–64 points, every coordinate in [0, 1] — a point
+  outside refuses `GTM-BOUND`, naming the point),
+  `lip_lift_m` in (0, 0.05], `fray_m` in [0, 0.02].
+- `displacements[]` — `{channel, panel, region {u, v},
+  field {kind, dir_uv, max_slide_m}, falloff}`: one named
+  state channel. Channel names are `Grm_`-prefixed
+  identifiers under template-frozen governance; a name
+  declared twice — across displacements and the wet
+  block's cling channel alike — refuses
+  (`GTM-STATE-CHANNEL`). `region` axes satisfy
+  0 ≤ lo < hi ≤ 1; `field.kind` is `surface_slide` (the
+  v1 field kind); `dir_uv` components in [−1, 1], not both
+  zero; `max_slide_m` in (0, 0.5]; `falloff` is `smooth`.
+- `fasteners[]` — `{id, kind, panels}`: `kind` in
+  {continuous, clasp, strap}; 1–16 panels, each declared.
+- `wet` — `{darken, roughness_hi, roughness_lo,
+  cling_max, translucency, cling_channel?}`: the wet
+  response curves; every scalar in [0, 1] and
+  `roughness_lo ≤ roughness_hi`. `cling_channel`, when
+  present, is a channel name like any other.
+
+Every anatomy entry names a panel the template declares;
+an undeclared panel refuses (`GTM-STATE-PANEL`). The
+reader is the garment-build crate's `template` module;
+the CLI surface is `garment-build template2 --doc <file>
+[--freeze <hex>]`, which prints the anatomy and checks
+the reader freeze against the loaded freeze (twin-freeze).
+
 ## Clothing-build family — `garment-draft/1`, `garment-anchors/1`, `garment-fit-report/1`, `draft-constants/1`
 
 The G-W1 clothing foundry's document formats (design of record:
@@ -162,6 +208,49 @@ differs from the named one refuses (`BDR-FREEZE`). Provenance law is
 unchanged (`BDR-PROVENANCE`), and the conformance census re-runs
 the relational law, so a base that moves under its instances fails
 the census.
+
+### `garment-instance/1` (clothing family)
+
+A garment instance: template (frozen) + body binding +
+state (state-effects programme S1, 2026-12-03; design of
+record DESIGN.md §§2–3, §6). Fields, field-strict at every
+level: `format`, `id`, `version` (≥ 1), `provenance`
+(manifest-grade), `base_template` (the family's
+`{id, format, sha256}` reference; format is
+`garment-template/1` or `/2`), `body` (`{id, sha256}` —
+the body binding), `rest_state`, `states`.
+
+`rest_state` is `{state, channels?}`: `state` is a name
+from the closed don set — worn, loosened, displaced,
+off_held, off_dropped, absent — and `channels` maps state
+channel names to rest values in [0, 1]. The relational law
+binds the vocabulary to the base: every named channel must
+be declared by the base template's state anatomy; against
+a stateless base every channel refuses by name, as does
+any non-`worn` rest state or state table.
+
+`states` carries the per-state **G4-S declaration
+tables**: one table per state (the rest state's table is
+required — a state with no table refuses), each a list of
+`{panel, shell, expect}` rows over populations, unique per
+(panel, shell). `expect` is `clear` (the worn bar
+verbatim), `void` (the population is expected absent), or
+`contact` — which adds `depth_m`, a [min, max] envelope
+with −0.5 ≤ min ≤ max ≤ 0, and `negatives`, `zero` or
+`nonzero`: the population is expected to press or cross,
+and a census reading outside the envelope fails in either
+direction (the absence of a declared contact is the
+planted wrong-state failure, `GWB-CHECK-STATE-ABSENT`, at
+census time — S2's gate; S1 carries the tables and their
+law). Undeclared populations default to `clear`;
+declarations change only by editing this frozen document,
+never by a build or a flag. State-law violations refuse
+`GWB-INSTANCE`, naming the field, state, or channel. The
+reader is the garment-build crate's `instance` module;
+the CLI surface is `garment-build instance --doc <file>
+[--freeze <hex>] [--base <file> | --base-pending]` —
+with no base flag the relational stage reports NOT RUN,
+never silently passed.
 
 ### `expression-adaptation/1` (expression family)
 
