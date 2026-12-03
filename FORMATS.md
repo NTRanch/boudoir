@@ -812,3 +812,52 @@ this kind. A job whose keeper or style-spec pins do not
 verify refuses by name (`KEEPER-PIN`, `SPEC-PIN`) in the
 pipeline; field and budget violations refuse as `JOB-FIELD`
 and `BUDGET`.
+
+## The haptics family (openble-ache alignment G2, 2026-12-03)
+
+The haptics family's templates are the ache haptics
+programme's reusable artefacts (the openble-ache alignment
+study, §B.3): the character profiles, game profiles, and
+scene compositions ache consumes, enrolled under the
+template-home ruling. Boudoir serves these documents; it
+never executes them — execution is ache's, under ache's
+own law, and the freeze hash is the hand-off identity end
+to end: what was reviewed here is byte-identical to what
+ache loaded, or the load is of different bytes and visibly
+so.
+
+### `haptic-template/1` — the haptic structure
+
+`{format, id, version, provenance, kind: "structure",
+kinds[{fields[], kind, law}], device_classes[],
+pattern_law, ache_law, consumption_law}`. The structure
+declares three instance kinds — `character-profile`,
+`game-profile`, `scene-composition` — and the device-class
+vocabulary (ache's fourteen pattern functions). A kind's
+declaration is not its admission: an instance kind enrols
+only once its instance law has landed; until then an
+instance of the kind refuses by name.
+
+### `character-profile` instances
+
+`{format, id, version, provenance, base_template{format,
+id, sha256}, kind: "character-profile", character,
+canon_source, device_classes[], patterns[]}`. One
+character's `ache.pattern/v1` specs as authored — the
+sections form only; a scripted pattern refuses, because a
+scripted profile is a structure revision, not an
+enrolment — validated under ache's own load law (format
+and id law, the function vocabulary, block kinds and
+ranges on the pattern's percent scale, the square/linear
+discipline, the total-duration bound). `canon_source`
+names the record the character's kink profile was
+authored from; absent or empty refuses (`BDR-PROVENANCE`)
+— canon or nothing: a character with no canon kink
+profile enrols no profile, and no lane invents one to fill
+a roster. The declared `device_classes` are verified
+against the patterns' `function` values — checked against
+the content, never trusted. The `BDR-ACHE` override
+vocabulary refuses anywhere in the document, before field
+law runs: a haptic template is data under ache's gate and
+cannot arm it, alter its ceiling, bypass `decide()`, or
+convert a refusal.

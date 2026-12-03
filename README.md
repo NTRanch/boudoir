@@ -221,8 +221,12 @@ family law, census-with-rollback) is identical on both faces.
 <details>
 <summary><strong>Versioning</strong></summary>
 
-Development register: **0.8.0** (two-register versioning — the
+Development register: **0.10.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
+0.10.0 lands the haptics family (`haptic-template/1`): the
+haptic structure and the fleet's 18 ache character profiles
+enrolled as `character-profile` instances (openble-ache
+alignment tranche G2). Catalogue 215 → 234.
 
 </details>
 

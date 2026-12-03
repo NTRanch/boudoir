@@ -125,6 +125,24 @@
 //!   gates, budget, delivery) plus its instance
 //!   skeleton and named refusals.
 //!
+//! The haptics family (OpenBLE × ache alignment,
+//! tranche G2) adds one structure kind:
+//!
+//! - `haptic-template/1` — the haptics structure: the
+//!   instance-kind vocabulary (`character-profile`,
+//!   `game-profile`, `scene-composition`), the
+//!   device-class vocabulary (ache's pattern function
+//!   names), and the family's law statements. Instances
+//!   carry the same format and discriminate by their
+//!   `kind` field: a `character-profile` instance is one
+//!   character's `ache.pattern/v1` specs as authored
+//!   plus the family fields (`character`,
+//!   `canon_source`, `device_classes`), its patterns
+//!   validated against ache's own load law, its
+//!   declared device classes verified against the
+//!   patterns' functions, and the BDR-ACHE override
+//!   vocabulary refused anywhere in its body.
+//!
 //! The ache law is mechanical, not prose-only: a fixed
 //! vocabulary of override claims (`FORBIDDEN_STEP_CLAIMS`)
 //! refuses by name (`BDR-ACHE`) wherever it appears in
@@ -178,6 +196,7 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "manga-template/1" | "balloon-template/1" | "manga-page-spec/1" => Some("manga"),
         "game-pattern-template/1" => Some("game-pattern"),
         "kotama-style-spec/1" | "kotama-job/1" => Some("kotama-style"),
+        "haptic-template/1" => Some("haptics"),
         _ => None,
     }
 }
@@ -204,6 +223,7 @@ pub fn is_instance_format(format: &str) -> bool {
             | "cookbook/1"
             | "hypnosis2-drama-format/1"
             | "manga-page-spec/1"
+            | "haptic-template/1"
     )
 }
 
@@ -2333,6 +2353,60 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
             }
             Ok(())
         }
+        "haptic-template/1" => {
+            let ctx = "haptic-template";
+            let kind = document
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let kinds = base
+                .get("kinds")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    BdrError::field("base structure: missing `kinds` array".to_string())
+                })?;
+            let mut admitted: Option<Vec<String>> = None;
+            for entry in kinds {
+                if entry.get("kind").and_then(Value::as_str) == Some(kind) {
+                    let fields = entry.get("fields").ok_or_else(|| {
+                        BdrError::field(format!(
+                            "base structure: kind `{kind}` carries no `fields`"
+                        ))
+                    })?;
+                    admitted = Some(str_arr(fields, "base structure kind fields")?);
+                }
+            }
+            let admitted = admitted.ok_or_else(|| {
+                BdrError::field(format!(
+                    "{ctx}: kind `{kind}` is not admitted by the base structure"
+                ))
+            })?;
+            let obj = document.as_object().expect("envelope checked object");
+            for key in obj.keys() {
+                if !admitted.contains(key) {
+                    return Err(BdrError::field(format!(
+                        "{ctx}: field `{key}` is not admitted by the base structure for kind `{kind}`"
+                    )));
+                }
+            }
+            let base_classes = str_arr(
+                base.get("device_classes").ok_or_else(|| {
+                    BdrError::field("base structure: missing `device_classes`".to_string())
+                })?,
+                "base structure device_classes",
+            )?;
+            if let Some(classes) = document.get("device_classes").and_then(Value::as_array) {
+                for class in classes {
+                    let class = class.as_str().unwrap_or_default();
+                    if !base_classes.iter().any(|c| c == class) {
+                        return Err(BdrError::field(format!(
+                            "{ctx}: device class `{class}` is not in the base structure's vocabulary"
+                        )));
+                    }
+                }
+            }
+            Ok(())
+        }
         other => Err(BdrError::format(format!(
             "`{other}` is not an instance format"
         ))),
@@ -2510,6 +2584,534 @@ fn validate_game_pattern(document: &Value) -> BdrResult<()> {
     Ok(())
 }
 
+/// The haptics family's format (`haptic-template/1`,
+/// family `haptics`): one structure document
+/// (`kind: "structure"`) admitting the instance kinds,
+/// and instance documents discriminated by their `kind`
+/// field — the alignment's §B.3 shape (OpenBLE × ache
+/// study, tranche G2).
+pub const HAPTIC_FORMAT: &str = "haptic-template/1";
+
+/// The instance kinds the haptics structure of record
+/// admits. `character-profile` enrols in this landing
+/// (G2); `game-profile` (tranche G3) and
+/// `scene-composition` are declared by the structure,
+/// but their instance law has not landed — an instance
+/// of either refuses by name until it does.
+pub const HAPTIC_KINDS: [&str; 3] = ["character-profile", "game-profile", "scene-composition"];
+
+/// The top-level fields of a `character-profile`
+/// instance, in the structure's admitted order.
+pub const HAPTIC_CHARACTER_PROFILE_FIELDS: [&str; 10] = [
+    "base_template",
+    "canon_source",
+    "character",
+    "device_classes",
+    "format",
+    "id",
+    "kind",
+    "patterns",
+    "provenance",
+    "version",
+];
+
+/// The device classes a character profile may address:
+/// ache's pattern function vocabulary (`Function::ALL`
+/// in ache's `mcp/src/pattern.rs`) — the classes a
+/// profile's curves name through their patterns'
+/// `function` field.
+pub const HAPTIC_DEVICE_CLASSES: [&str; 14] = [
+    "AirPulse",
+    "Generic",
+    "Inflate",
+    "Oscillate",
+    "Pitch",
+    "Rotate",
+    "Roll",
+    "StrokePosition",
+    "StrokeSpeed",
+    "Suction",
+    "Surge",
+    "Sway",
+    "Twist",
+    "Vibrate",
+];
+
+/// The block kinds of `ache.pattern/v1` (`BlockKind` in
+/// ache's `pattern.rs`, snake_case on the wire).
+pub const HAPTIC_PATTERN_BLOCK_KINDS: [&str; 3] = ["linear", "sine", "square"];
+
+/// ache's pattern duration bound
+/// (`PATTERN_DURATION_MS_MAX`): one pattern, loops
+/// included, never exceeds thirty minutes.
+pub const HAPTIC_PATTERN_DURATION_MS_MAX: u64 = 30 * 60 * 1000;
+
+/// The BDR-ACHE vocabulary scan, extended to this
+/// family (alignment §B.3): any key in
+/// `FORBIDDEN_STEP_CLAIMS`, anywhere in the document
+/// body at any depth, refuses by name (`BDR-ACHE`). A
+/// haptic template is data under ache's gate; it cannot
+/// express an arming, ceiling, or decide() claim
+/// either.
+fn scan_ache_claims(value: &Value, ctx: &str) -> BdrResult<()> {
+    match value {
+        Value::Object(obj) => {
+            for (key, inner) in obj {
+                if FORBIDDEN_STEP_CLAIMS.contains(&key.as_str()) {
+                    return Err(BdrError::ache(format!(
+                        "{ctx}: key `{key}` is an ache override claim — a haptic template is data under ache's gate; it cannot arm ache, alter its ceiling, bypass decide(), or convert a refusal"
+                    )));
+                }
+                scan_ache_claims(inner, ctx)?;
+            }
+            Ok(())
+        }
+        Value::Array(items) => {
+            for item in items {
+                scan_ache_claims(item, ctx)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The haptics structure: the kind vocabulary, the
+/// device-class vocabulary, and the family's law
+/// statements. The structure carries vocabulary and
+/// law only — no profile content.
+fn validate_haptic_structure(document: &Value) -> BdrResult<()> {
+    let ctx = "haptic-template";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "ache_law",
+            "consumption_law",
+            "device_classes",
+            "format",
+            "id",
+            "kind",
+            "kinds",
+            "pattern_law",
+            "provenance",
+            "version",
+        ],
+        ctx,
+    )?;
+    let kinds = req_arr(obj, "kinds", ctx)?;
+    let mut seen: Vec<String> = Vec::new();
+    for (i, entry) in kinds.iter().enumerate() {
+        let ectx = format!("{ctx}.kinds[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        exact_fields(entry, &["fields", "kind", "law"], &ectx)?;
+        let name = req_str(entry, "kind", &ectx)?;
+        if !HAPTIC_KINDS.contains(&name) {
+            return Err(BdrError::field(format!(
+                "{ectx}: unknown instance kind `{name}`"
+            )));
+        }
+        if seen.iter().any(|s| s == name) {
+            return Err(BdrError::field(format!(
+                "{ectx}: duplicate instance kind `{name}`"
+            )));
+        }
+        seen.push(name.to_string());
+        let fields = str_arr(
+            entry.get("fields").expect("field present"),
+            &format!("{ectx}.fields"),
+        )?;
+        req_str(entry, "law", &ectx)?;
+        if name == "character-profile" {
+            // The admitted field set of the kind that
+            // enrols in this landing is the field law
+            // the intrinsic pass enforces — the two
+            // statements of it may not drift.
+            let mut admitted = fields.clone();
+            admitted.sort();
+            let mut enforced: Vec<&str> = HAPTIC_CHARACTER_PROFILE_FIELDS.to_vec();
+            enforced.sort();
+            if admitted.iter().map(String::as_str).collect::<Vec<_>>() != enforced {
+                return Err(BdrError::field(format!(
+                    "{ectx}: `fields` must admit exactly the character-profile field law"
+                )));
+            }
+        }
+    }
+    for name in HAPTIC_KINDS {
+        if !seen.iter().any(|s| s == name) {
+            return Err(BdrError::field(format!(
+                "{ctx}.kinds: the structure must admit the kind `{name}`"
+            )));
+        }
+    }
+    let classes = str_arr(
+        obj.get("device_classes").expect("field present"),
+        &format!("{ctx}.device_classes"),
+    )?;
+    let mut class_seen: Vec<String> = Vec::new();
+    for class in &classes {
+        if !HAPTIC_DEVICE_CLASSES.contains(&class.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}.device_classes: unknown device class `{class}` (ache's pattern function vocabulary)"
+            )));
+        }
+        if class_seen.contains(class) {
+            return Err(BdrError::field(format!(
+                "{ctx}.device_classes: duplicate device class `{class}`"
+            )));
+        }
+        class_seen.push(class.clone());
+    }
+    req_str(obj, "pattern_law", ctx)?;
+    req_str(obj, "ache_law", ctx)?;
+    req_str(obj, "consumption_law", ctx)?;
+    Ok(())
+}
+
+/// A non-negative integer field of an embedded pattern
+/// spec: absent where `required` is false yields the
+/// default; a non-integer (a float, a string, a
+/// negative) refuses by name — ache's typed parse
+/// refuses the same documents.
+fn haptic_pattern_int(
+    obj: &Map<String, Value>,
+    field: &str,
+    required: bool,
+    default: u64,
+    ctx: &str,
+) -> BdrResult<u64> {
+    match obj.get(field) {
+        Some(value) => value.as_u64().ok_or_else(|| {
+            BdrError::field(format!("{ctx}: `{field}` must be a non-negative integer"))
+        }),
+        None => {
+            if required {
+                Err(BdrError::field(format!("{ctx}: missing field `{field}`")))
+            } else {
+                Ok(default)
+            }
+        }
+    }
+}
+
+/// One embedded `ache.pattern/v1` spec, validated
+/// against ache's own load law (`Pattern::load` in
+/// ache's `mcp/src/pattern.rs`) for the sections form —
+/// the only form this family enrols. Returns the
+/// pattern's function (its device class).
+fn validate_ache_pattern(spec: &Value, ctx: &str) -> BdrResult<String> {
+    let obj = spec
+        .as_object()
+        .ok_or_else(|| BdrError::field(format!("{ctx}: a pattern must be an object")))?;
+    fields_within(
+        obj,
+        &[
+            "format",
+            "function",
+            "id",
+            "loop",
+            "provenance",
+            "scripted",
+            "sections",
+        ],
+        ctx,
+    )?;
+    if obj.contains_key("scripted") {
+        return Err(BdrError::field(format!(
+            "{ctx}: `scripted` patterns are refused by this family — the enrolled form is the sections form of ache.pattern/v1; a scripted profile is a structure revision, not an enrolment"
+        )));
+    }
+    let format = req_str(obj, "format", ctx)?;
+    if format != "ache.pattern/v1" {
+        return Err(BdrError::field(format!(
+            "{ctx}: `format` must be `ache.pattern/v1`, got `{format}`"
+        )));
+    }
+    let id = req_str(obj, "id", ctx)?;
+    let id_ok = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'));
+    if !id_ok {
+        return Err(BdrError::field(format!(
+            "{ctx}: pattern id `{id}` must be 1..=64 bytes of letters, digits, `_`, `-`, `.`"
+        )));
+    }
+    let function = req_str(obj, "function", ctx)?;
+    if !HAPTIC_DEVICE_CLASSES.contains(&function) {
+        return Err(BdrError::field(format!(
+            "{ctx}: unknown function `{function}` (ache's pattern function vocabulary)"
+        )));
+    }
+    if let Some(prov) = obj.get("provenance") {
+        let prov = prov
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ctx}.provenance: must be an object")))?;
+        fields_within(
+            prov,
+            &["creator", "source", "title"],
+            &format!("{ctx}.provenance"),
+        )?;
+        for field in ["creator", "source", "title"] {
+            if let Some(text) = prov.get(field) {
+                let text = text.as_str().ok_or_else(|| {
+                    BdrError::field(format!("{ctx}.provenance: `{field}` must be a string"))
+                })?;
+                if text.len() > 256 || text.chars().any(char::is_control) {
+                    return Err(BdrError::field(format!(
+                        "{ctx}.provenance: `{field}` is too long or carries control characters"
+                    )));
+                }
+            }
+        }
+    }
+    let repeat: u64 = match obj.get("loop") {
+        Some(Value::String(s)) if s == "once" => 1,
+        Some(Value::Object(o)) => {
+            exact_fields(o, &["repeat"], &format!("{ctx}.loop"))?;
+            let n = haptic_pattern_int(o, "repeat", true, 0, &format!("{ctx}.loop"))?;
+            if n == 0 {
+                return Err(BdrError::field(format!(
+                    "{ctx}.loop: `repeat` must be at least 1; loops are finite only"
+                )));
+            }
+            n
+        }
+        _ => {
+            return Err(BdrError::field(format!(
+                "{ctx}: `loop` must be \"once\" or {{\"repeat\": n}}"
+            )));
+        }
+    };
+    let sections = req_arr(obj, "sections", ctx)?;
+    let mut per_loop_ms: u64 = 0;
+    for (s, section) in sections.iter().enumerate() {
+        let sctx = format!("{ctx}.sections[{s}]");
+        let section = section
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{sctx}: must be an object")))?;
+        exact_fields(section, &["blocks"], &sctx)?;
+        let blocks = req_arr(section, "blocks", &sctx)?;
+        for (b, block) in blocks.iter().enumerate() {
+            let bctx = format!("{sctx}.blocks[{b}]");
+            let block = block
+                .as_object()
+                .ok_or_else(|| BdrError::field(format!("{bctx}: must be an object")))?;
+            fields_within(
+                block,
+                &[
+                    "bottom",
+                    "duration_ms",
+                    "falling",
+                    "kind",
+                    "loops",
+                    "speed",
+                    "top",
+                ],
+                &bctx,
+            )?;
+            let kind = req_str(block, "kind", &bctx)?;
+            if !HAPTIC_PATTERN_BLOCK_KINDS.contains(&kind) {
+                return Err(BdrError::field(format!(
+                    "{bctx}: unknown block kind `{kind}`"
+                )));
+            }
+            let top = haptic_pattern_int(block, "top", true, 0, &bctx)?;
+            let bottom = haptic_pattern_int(block, "bottom", false, 0, &bctx)?;
+            if top > 100 || bottom > 100 {
+                return Err(BdrError::field(format!(
+                    "{bctx}: `top` and `bottom` must be within 0..=100"
+                )));
+            }
+            if bottom > top {
+                return Err(BdrError::field(format!(
+                    "{bctx}: `bottom` {bottom} > `top` {top}"
+                )));
+            }
+            let duration_ms = haptic_pattern_int(block, "duration_ms", true, 0, &bctx)?;
+            if duration_ms == 0 {
+                return Err(BdrError::field(format!(
+                    "{bctx}: `duration_ms` must be at least 1"
+                )));
+            }
+            let loops = haptic_pattern_int(block, "loops", false, 1, &bctx)?;
+            if loops == 0 {
+                return Err(BdrError::field(format!(
+                    "{bctx}: `loops` must be at least 1"
+                )));
+            }
+            let speed: f64 = match block.get("speed") {
+                Some(value) => value
+                    .as_f64()
+                    .ok_or_else(|| BdrError::field(format!("{bctx}: `speed` must be a number")))?,
+                None => 1.0,
+            };
+            if !speed.is_finite() || speed <= 0.0 {
+                return Err(BdrError::field(format!(
+                    "{bctx}: `speed` must be finite and positive"
+                )));
+            }
+            let falling: bool = match block.get("falling") {
+                Some(value) => value.as_bool().ok_or_else(|| {
+                    BdrError::field(format!("{bctx}: `falling` must be a boolean"))
+                })?,
+                None => false,
+            };
+            if falling && kind != "linear" {
+                return Err(BdrError::field(format!(
+                    "{bctx}: `falling` applies to linear blocks only"
+                )));
+            }
+            if kind == "square" {
+                if bottom != 0 {
+                    return Err(BdrError::field(format!(
+                        "{bctx}: a square block holds `top`; `bottom` must be 0"
+                    )));
+                }
+                if speed != 1.0 {
+                    return Err(BdrError::field(format!(
+                        "{bctx}: square `speed` must be 1.0"
+                    )));
+                }
+            }
+            per_loop_ms = per_loop_ms.saturating_add(duration_ms.saturating_mul(loops));
+            if per_loop_ms > HAPTIC_PATTERN_DURATION_MS_MAX {
+                return Err(BdrError::field(format!(
+                    "{ctx}: pattern total duration exceeds the bound of {HAPTIC_PATTERN_DURATION_MS_MAX} ms"
+                )));
+            }
+        }
+    }
+    if per_loop_ms.saturating_mul(repeat) > HAPTIC_PATTERN_DURATION_MS_MAX {
+        return Err(BdrError::field(format!(
+            "{ctx}: pattern total duration (loops included) exceeds the bound of {HAPTIC_PATTERN_DURATION_MS_MAX} ms"
+        )));
+    }
+    Ok(function.to_string())
+}
+
+/// A `character-profile` instance: one character's
+/// `ache.pattern/v1` specs as authored, plus the
+/// family fields. The declared `device_classes` are
+/// verified against the enrolled patterns' functions —
+/// the declaration is checked against the content,
+/// never trusted.
+fn validate_haptic_character_profile(document: &Value) -> BdrResult<()> {
+    let ctx = "haptic-character-profile";
+    let obj = document.as_object().expect("envelope checked object");
+    // The ache-claims scan runs first, before field
+    // law: an override claim refuses as what it is
+    // (BDR-ACHE), never as a generic unknown field —
+    // the cookbook pass's ordering, extended to this
+    // family (alignment §B.3).
+    scan_ache_claims(document, ctx)?;
+    // `canon_source` is the document's canon
+    // provenance: the record the character's kink
+    // profile was authored from. Absent or empty
+    // refuses as a provenance failure — canon or
+    // nothing: a character with no canon kink profile
+    // enrols no profile, and no lane invents one.
+    match obj.get("canon_source").and_then(Value::as_str) {
+        Some(text) if !text.trim().is_empty() => {}
+        _ => {
+            return Err(BdrError::provenance(format!(
+                "{ctx}: `canon_source` must name the record the character's kink profile was authored from — canon or nothing"
+            )));
+        }
+    }
+    exact_fields(obj, &HAPTIC_CHARACTER_PROFILE_FIELDS, ctx)?;
+    let base_ref = req_obj(obj, "base_template", ctx)?;
+    exact_fields(
+        base_ref,
+        &["format", "id", "sha256"],
+        &format!("{ctx}.base_template"),
+    )?;
+    req_str(base_ref, "id", &format!("{ctx}.base_template"))?;
+    let base_format = req_str(base_ref, "format", &format!("{ctx}.base_template"))?;
+    if base_format != HAPTIC_FORMAT {
+        return Err(BdrError::field(format!(
+            "{ctx}.base_template: `format` must be `{HAPTIC_FORMAT}`, got `{base_format}`"
+        )));
+    }
+    req_sha256(base_ref, "sha256", &format!("{ctx}.base_template"))?;
+    req_str(obj, "character", ctx)?;
+    let classes = str_arr(
+        obj.get("device_classes").expect("field present"),
+        &format!("{ctx}.device_classes"),
+    )?;
+    let mut class_seen: Vec<String> = Vec::new();
+    for class in &classes {
+        if !HAPTIC_DEVICE_CLASSES.contains(&class.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}.device_classes: unknown device class `{class}` (ache's pattern function vocabulary)"
+            )));
+        }
+        if class_seen.contains(class) {
+            return Err(BdrError::field(format!(
+                "{ctx}.device_classes: duplicate device class `{class}`"
+            )));
+        }
+        class_seen.push(class.clone());
+    }
+    let patterns = req_arr(obj, "patterns", ctx)?;
+    let mut pattern_ids: Vec<String> = Vec::new();
+    let mut functions: Vec<String> = Vec::new();
+    for (i, pattern) in patterns.iter().enumerate() {
+        let pctx = format!("{ctx}.patterns[{i}]");
+        let function = validate_ache_pattern(pattern, &pctx)?;
+        let pid = pattern
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("pattern id checked")
+            .to_string();
+        if pattern_ids.contains(&pid) {
+            return Err(BdrError::field(format!(
+                "{pctx}: duplicate pattern id `{pid}` in this profile"
+            )));
+        }
+        pattern_ids.push(pid);
+        if !functions.contains(&function) {
+            functions.push(function);
+        }
+    }
+    let mut declared = classes.clone();
+    declared.sort();
+    functions.sort();
+    if declared != functions {
+        return Err(BdrError::field(format!(
+            "{ctx}: `device_classes` {declared:?} do not match the enrolled patterns' functions {functions:?} — the declaration is verified against the content"
+        )));
+    }
+    Ok(())
+}
+
+/// The haptics family's intrinsic pass, dispatched on
+/// the document's `kind`: the structure, the
+/// character-profile kind that enrols in this landing,
+/// and the declared kinds whose instance law has not
+/// landed (refused by name).
+fn validate_haptic(document: &Value) -> BdrResult<()> {
+    let obj = document.as_object().expect("envelope checked object");
+    let kind = obj
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| BdrError::field("haptic-template: `kind` must be a string".to_string()))?;
+    match kind {
+        "structure" => validate_haptic_structure(document),
+        "character-profile" => validate_haptic_character_profile(document),
+        "game-profile" | "scene-composition" => Err(BdrError::field(format!(
+            "haptic-template: kind `{kind}` is declared by the structure but its instance law has not landed — only `character-profile` instances enrol in this landing"
+        ))),
+        other => Err(BdrError::field(format!(
+            "haptic-template: unknown kind `{other}`"
+        ))),
+    }
+}
+
 /// Validate a native-family document (anything but the
 /// clothing family, which `garment.rs` owns).
 pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
@@ -2534,6 +3136,7 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "game-pattern-template/1" => validate_game_pattern(document)?,
         "kotama-style-spec/1" => validate_kotama_style_spec(document)?,
         "kotama-job/1" => validate_kotama_job(document)?,
+        "haptic-template/1" => validate_haptic(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"

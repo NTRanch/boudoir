@@ -47,6 +47,12 @@
 //!   `link-record/1` documents under the same three
 //!   refusals, and every step must name a declared
 //!   link. The census re-runs that law too.
+//! - The haptics family (OpenBLE × ache alignment,
+//!   tranche G2) enrols by the shared instance law
+//!   with one exception: its structure document
+//!   (`haptic-template/1`, `kind: "structure"`) is
+//!   itself of the instance format and enrols against
+//!   nothing — it is the base its instances name.
 
 use std::path::{Path, PathBuf};
 
@@ -58,7 +64,7 @@ use crate::garment;
 use crate::native;
 
 pub const MANIFEST_FORMAT: &str = "boudoir-catalogue/1";
-pub const FAMILIES: [&str; 12] = [
+pub const FAMILIES: [&str; 13] = [
     "clothing",
     "clothing-build",
     "expression",
@@ -71,6 +77,7 @@ pub const FAMILIES: [&str; 12] = [
     "manga",
     "game-pattern",
     "kotama-style",
+    "haptics",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -525,6 +532,14 @@ impl Store {
         }
         if format == native::DRAMA_TEMPLATE_FORMAT {
             return self.validate_drama_instance(document);
+        }
+        if format == native::HAPTIC_FORMAT
+            && document.get("kind").and_then(Value::as_str) == Some("structure")
+        {
+            // The haptics structure enrols against
+            // nothing: it is the base its instances
+            // name.
+            return Ok(());
         }
         let id = document
             .get("id")
