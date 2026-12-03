@@ -52,13 +52,14 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> GwbResult<()> {
     let (cmd, rest) = args
         .split_first()
-        .ok_or_else(|| GwbError::field("usage: garment-build <draft|build|verify|check|hash|behaviour|template2|instance> [options]".into()))?;
+        .ok_or_else(|| GwbError::field("usage: garment-build <draft|build|verify|check|hash|behaviour|template2|instance|state-fit> [options]".into()))?;
     let opts = parse_opts(rest);
     match cmd.as_str() {
         "draft" => cmd_draft(&opts),
         "build" => cmd_build(&opts),
         "verify" => cmd_verify(&opts),
         "check" => cmd_check(&opts),
+        "state-fit" => cmd_state_fit(&opts),
         "hash" => cmd_hash(&opts),
         "behaviour" => cmd_behaviour(&opts),
         "template2" => cmd_template2(&opts),
@@ -273,10 +274,12 @@ fn cmd_build(opts: &HashMap<String, String>) -> GwbResult<()> {
             )));
         }
     };
+    let state_request = load_state_request(opts, &inputs.resolved, &inputs.body_doc)?;
     let options = build::BuildOptions {
         form,
         materials,
         uv: !opts.contains_key("no-uv"),
+        state: state_request,
     };
     let mut report_sink: Option<Value> = None;
     let result = build::build(
@@ -311,6 +314,17 @@ fn cmd_build(opts: &HashMap<String, String>) -> GwbResult<()> {
             println!("draft freeze: {}", output.draft_freeze);
             println!("report freeze: {}", output.report_freeze);
             println!("wrote {glb_path}, {draft_path}, {report_path}");
+            if let Some(outcome) = &output.state_outcome {
+                println!(
+                    "state: {} ({} channels emitted: {})",
+                    outcome.state_name,
+                    outcome.emitted_channels.len(),
+                    outcome.emitted_channels.join(", ")
+                );
+                for row in &outcome.census_rows {
+                    println!("state census: {row}");
+                }
+            }
             Ok(())
         }
         Err(e) => {
@@ -592,6 +606,9 @@ fn cmd_check(opts: &HashMap<String, String>) -> GwbResult<()> {
     } else {
         println!("check: bar G4 (densified census) NOT RUN -- no --body-glb given");
     }
+    if opts.contains_key("instance") {
+        failures.extend(run_check_state(opts, &doc)?);
+    }
     if failures.is_empty() {
         println!("check: PASS ({} meshes)", meshes.len());
         Ok(())
@@ -830,4 +847,469 @@ fn garment_triangles(
         }
     }
     Ok((verts, tris))
+}
+
+// ---- Garment state-effects S2 surfaces -------------------
+
+/// Parse a `--channels Grm_X=0.5,Grm_Y=1` option into an
+/// amount map. Amount law itself is the library's
+/// (`state::validate_amounts` at build; the anatomy check
+/// at check).
+fn parse_channels(
+    opts: &HashMap<String, String>,
+) -> GwbResult<std::collections::BTreeMap<String, f64>> {
+    let mut map = std::collections::BTreeMap::new();
+    if let Some(raw) = opts.get("channels") {
+        for part in raw.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            let (name, value) = part.split_once('=').ok_or_else(|| {
+                GwbError::field(format!("--channels entry `{part}` is not Name=amount"))
+            })?;
+            let amount: f64 = value.parse().map_err(|_| {
+                GwbError::field(format!("--channels amount `{value}` is not a number"))
+            })?;
+            map.insert(name.to_string(), amount);
+        }
+    }
+    Ok(map)
+}
+
+/// Load the shared state context of the build/check state
+/// surfaces: template (enrolled base), instance, state
+/// name, its G4-S table, the channel amounts (the rest
+/// state's channels are the defaults when the rest state is
+/// named; `--channels` overlays), and the template anatomy.
+fn load_state_context(
+    opts: &HashMap<String, String>,
+    template_key: &str,
+) -> GwbResult<(
+    garment_build::template::Template,
+    garment_build::instance::InstanceDoc,
+    String,
+    garment_build::instance::StateTable,
+    std::collections::BTreeMap<String, f64>,
+    garment_build::template::StateAnatomy,
+)> {
+    use garment_build::instance::{BaseResolution, InstanceDoc};
+    use garment_build::template::Template;
+    let template_text = read_text(&req(opts, template_key)?)?;
+    let template = Template::parse(&template_text)
+        .map_err(|e| GwbError::new(e.code, e.message.clone()))?;
+    let instance_text = read_text(&req(opts, "instance")?)?;
+    let loaded = match opts.get("instance-freeze") {
+        Some(f) => verify_freeze(&instance_text, f, "instance document")?,
+        None => load_unpinned(&instance_text)?,
+    };
+    let doc = InstanceDoc::parse(loaded)?;
+    doc.verify_base(&BaseResolution::Enrolled(&template))?;
+    let state_name = opts
+        .get("state")
+        .cloned()
+        .unwrap_or_else(|| doc.rest_state.state.clone());
+    let table = doc.table_for(&state_name).cloned().ok_or_else(|| {
+        GwbError::new(
+            "GWB-STATE-TABLE",
+            format!(
+                "instance `{}` declares no G4-S table for state `{state_name}`",
+                doc.id
+            ),
+        )
+    })?;
+    let mut amounts = std::collections::BTreeMap::new();
+    if state_name == doc.rest_state.state {
+        amounts = doc.rest_state.channels.iter().cloned().collect();
+    }
+    for (k, v) in parse_channels(opts)? {
+        amounts.insert(k, v);
+    }
+    let anatomy = template
+        .state_anatomy()
+        .cloned()
+        .unwrap_or(garment_build::template::StateAnatomy {
+            tears: Vec::new(),
+            displacements: Vec::new(),
+            fasteners: Vec::new(),
+            wet: None,
+        });
+    Ok((template, doc, state_name, table, amounts, anatomy))
+}
+
+/// The build surface's state request, when any state option
+/// is present. The template must be the resolved document's
+/// own template and the instance's body the build's body —
+/// a state build is one garment on one body, by name.
+fn load_state_request(
+    opts: &HashMap<String, String>,
+    resolved: &garment_build::inputs::ResolvedDoc,
+    body_doc: &garment_build::inputs::BodyDoc,
+) -> GwbResult<Option<garment_build::state::StateRequest>> {
+    let wants = opts.contains_key("template")
+        || opts.contains_key("instance")
+        || opts.contains_key("state")
+        || opts.contains_key("channels");
+    if !wants {
+        return Ok(None);
+    }
+    let (template, doc, state_name, table, amounts, anatomy) =
+        load_state_context(opts, "template")?;
+    if template.id() != resolved.template_id {
+        return Err(GwbError::new(
+            "GWB-INSTANCE",
+            format!(
+                "state template `{}` differs from the resolved document's template `{}`",
+                template.id(),
+                resolved.template_id
+            ),
+        ));
+    }
+    if doc.body.id != body_doc.id {
+        return Err(GwbError::new(
+            "GWB-INSTANCE",
+            format!(
+                "instance body `{}` differs from the build body `{}`",
+                doc.body.id, body_doc.id
+            ),
+        ));
+    }
+    Ok(Some(garment_build::state::StateRequest {
+        state_name,
+        table,
+        amounts,
+        anatomy,
+    }))
+}
+
+/// The check surface's G4-S census: the GLB's own displaced
+/// geometry (base positions + its morph targets, which the
+/// builder already amount-scaled) judged per (panel, shell)
+/// against the instance table. Pieces form only — panel
+/// attribution is per-mesh; the sewn form refuses by name.
+/// Returns failure strings in cmd_check's format.
+fn run_check_state(
+    opts: &HashMap<String, String>,
+    glb: &garment_build::mesh::glb::GlbDocument,
+) -> GwbResult<Vec<String>> {
+    use garment_build::state::g4s_census;
+    let Some(body_path) = opts.get("body-glb") else {
+        println!("check: bar G4-S NOT RUN -- no --body-glb given");
+        return Ok(Vec::new());
+    };
+    let (_template, _doc, state_name, table, amounts, anatomy) =
+        load_state_context(opts, "base")?;
+    let body_bytes = read_file(body_path)?;
+    let body_meshes: Option<Vec<String>> = opts
+        .get("body-meshes")
+        .map(|s| s.split(',').map(|x| x.trim().to_string()).collect());
+    let body = BodySurface::load(&body_bytes, body_meshes.as_deref())?;
+    let meshes = glb
+        .json
+        .get("meshes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if meshes.len() <= 1 {
+        return Err(GwbError::new(
+            "GWB-CHECK-STATE-FORM",
+            "G4-S check runs on the pieces form (panel attribution is per-mesh); \
+             a single-mesh (sewn) GLB refuses by name"
+                .to_string(),
+        ));
+    }
+    // Channels the artefact carries, per mesh targetNames.
+    let mut present: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for mesh in &meshes {
+        let names: Vec<String> = mesh
+            .get("extras")
+            .and_then(|e| e.get("targetNames"))
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for n in &names {
+            present.insert(n.clone());
+        }
+    }
+    for ch in &present {
+        if anatomy.displacement(ch).is_none() {
+            return Err(GwbError::new(
+                "GTM-STATE-CHANNEL",
+                format!(
+                    "the artefact carries morph channel `{ch}`, which the template's \
+                     displacement anatomy does not declare"
+                ),
+            ));
+        }
+    }
+    let expected: std::collections::BTreeSet<String> = anatomy
+        .displacements
+        .iter()
+        .filter(|d| amounts.get(&d.channel).copied().unwrap_or(0.0) != 0.0)
+        .map(|d| d.channel.clone())
+        .collect();
+    if present != expected {
+        return Err(GwbError::new(
+            "GWB-CHECK-STATE-CHANNELS",
+            format!(
+                "the artefact carries channels {present:?} but the check request \
+                 (state `{state_name}`, amounts {amounts:?}) expects {expected:?} — \
+                 restate the build's channel amounts with --channels"
+            ),
+        ));
+    }
+    // Displaced triangles per panel, from the artefact
+    // itself: base positions + morph target deltas.
+    let mut panel_tris: Vec<(String, Vec<[[f32; 3]; 3]>)> = Vec::new();
+    let mut displaced_all: Vec<[f32; 3]> = Vec::new();
+    for mesh in &meshes {
+        let mesh_name = mesh.get("name").and_then(Value::as_str).unwrap_or("");
+        let panel = mesh_name.split("__").next().unwrap_or(mesh_name).to_string();
+        let prim = mesh
+            .get("primitives")
+            .and_then(Value::as_array)
+            .and_then(|ps| ps.first().cloned())
+            .ok_or_else(|| GwbError::field(format!("mesh `{mesh_name}` has no primitive")))?;
+        let attrs = prim
+            .get("attributes")
+            .ok_or_else(|| GwbError::field("primitive lacks attributes".into()))?;
+        let pos_idx = attrs["POSITION"]
+            .as_u64()
+            .ok_or_else(|| GwbError::field("primitive lacks POSITION".into()))? as usize;
+        let positions = glb
+            .accessor_vec3(pos_idx)
+            .map_err(|e| GwbError::field(format!("positions read: {e}")))?;
+        let mut displaced = positions.clone();
+        if let Some(targets) = prim.get("targets").and_then(Value::as_array) {
+            for t in targets {
+                let acc = t
+                    .get("POSITION")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| GwbError::field("morph target lacks POSITION".into()))?
+                    as usize;
+                let deltas = glb
+                    .accessor_vec3(acc)
+                    .map_err(|e| GwbError::field(format!("morph target read: {e}")))?;
+                if deltas.len() != displaced.len() {
+                    return Err(GwbError::field(format!(
+                        "morph target on mesh `{mesh_name}` carries {} vertices against \
+                         the primitive's {}",
+                        deltas.len(),
+                        displaced.len()
+                    )));
+                }
+                for (d, delta) in displaced.iter_mut().zip(deltas.iter()) {
+                    d[0] += delta[0];
+                    d[1] += delta[1];
+                    d[2] += delta[2];
+                }
+            }
+        }
+        let idx_idx = prim
+            .get("indices")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| GwbError::field("primitive lacks indices".into()))? as usize;
+        let indices = glb
+            .accessor_indices(idx_idx)
+            .map_err(|e| GwbError::field(format!("indices read: {e}")))?;
+        let tris: Vec<[[f32; 3]; 3]> = indices
+            .chunks_exact(3)
+            .map(|t| {
+                [
+                    displaced[t[0] as usize],
+                    displaced[t[1] as usize],
+                    displaced[t[2] as usize],
+                ]
+            })
+            .collect();
+        displaced_all.extend_from_slice(&displaced);
+        panel_tris.push((panel, tris));
+    }
+    let verdict = g4s_census(&displaced_all, &panel_tris, &body, &table);
+    for row in &verdict.rows {
+        println!("check: G4-S {row}");
+    }
+    if verdict.failures.is_empty() {
+        println!("check: bar G4-S PASS (state `{state_name}`)");
+        Ok(Vec::new())
+    } else {
+        Ok(verdict
+            .failures
+            .iter()
+            .map(|(code, detail)| format!("{code}: {detail}"))
+            .collect())
+    }
+}
+
+/// One panel's mesh from a pieces GLB: positions, indices,
+/// panel-local UVs. The state-fit hand surface's intake.
+fn panel_mesh_from_glb(
+    path: &str,
+    panel: &str,
+    rect: Option<[f64; 4]>,
+) -> GwbResult<(Vec<[f32; 3]>, Vec<u32>, Vec<[f64; 2]>)> {
+    let bytes = read_file(path)?;
+    let doc = garment_build::mesh::glb::GlbDocument::parse(&bytes)
+        .map_err(|e| GwbError::new("GWB-STATE-FIT", format!("GLB parse of {path}: {e}")))?;
+    let meshes = doc
+        .json
+        .get("meshes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for mesh in &meshes {
+        let name = mesh.get("name").and_then(Value::as_str).unwrap_or("");
+        if name != panel && !name.starts_with(&format!("{panel}__")) {
+            continue;
+        }
+        let prim = mesh
+            .get("primitives")
+            .and_then(Value::as_array)
+            .and_then(|ps| ps.first().cloned())
+            .ok_or_else(|| {
+                GwbError::new("GWB-STATE-FIT", format!("mesh `{name}` has no primitive"))
+            })?;
+        let attrs = prim
+            .get("attributes")
+            .ok_or_else(|| GwbError::new("GWB-STATE-FIT", "primitive lacks attributes".into()))?;
+        let pos_idx = attrs["POSITION"].as_u64().ok_or_else(|| {
+            GwbError::new("GWB-STATE-FIT", "primitive lacks POSITION".into())
+        })? as usize;
+        let positions = doc
+            .accessor_vec3(pos_idx)
+            .map_err(|e| GwbError::new("GWB-STATE-FIT", format!("positions read: {e}")))?;
+        let uv_idx = attrs
+            .get("TEXCOORD_0")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| {
+                GwbError::new(
+                    "GWB-STATE-FIT",
+                    "state-fit needs panel-local UVs — a pieces build with UV \
+                     generation on"
+                        .into(),
+                )
+            })? as usize;
+        let uv_flat = doc
+            .accessor_f32(uv_idx)
+            .map_err(|e| GwbError::new("GWB-STATE-FIT", format!("uv read: {e}")))?;
+        // TEXCOORD_0 carries the atlas mapping; the field
+        // family lives in panel parameter space, so un-map
+        // through the panel's atlas rect (from the build's
+        // fit report) back to the [0, 1]^2 fractions.
+        let rect = rect.ok_or_else(|| {
+            GwbError::new(
+                "GWB-STATE-FIT",
+                "state-fit needs the build's fit report (--report) to un-map                  atlas UVs into panel parameter space"
+                    .to_string(),
+            )
+        })?;
+        let uvs: Vec<[f64; 2]> = uv_flat
+            .chunks_exact(2)
+            .map(|p| {
+                [
+                    (p[0] as f64 - rect[0]) / rect[2],
+                    (p[1] as f64 - rect[1]) / rect[3],
+                ]
+            })
+            .collect();
+        let idx_idx = prim
+            .get("indices")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| GwbError::new("GWB-STATE-FIT", "primitive lacks indices".into()))?
+            as usize;
+        let indices = doc
+            .accessor_indices(idx_idx)
+            .map_err(|e| GwbError::new("GWB-STATE-FIT", format!("indices read: {e}")))?;
+        return Ok((positions, indices, uvs));
+    }
+    Err(GwbError::new(
+        "GWB-STATE-FIT",
+        format!("no mesh for panel `{panel}` in {path} — state-fit runs on the pieces form"),
+    ))
+}
+
+/// The bench hand surface (DESIGN §7, behaviour R4 pattern):
+/// pose a built panel by hand in the bench, save the posed
+/// pieces GLB, and fit the pose back to a displacement
+/// declaration. The fit emits a CANDIDATE declaration —
+/// adoption into the template is the template's own act,
+/// never this command's.
+fn cmd_state_fit(opts: &HashMap<String, String>) -> GwbResult<()> {
+    use garment_build::state::fit_declaration;
+    use garment_build::template::Template;
+    let template = Template::parse(&read_text(&req(opts, "template")?)?)
+        .map_err(|e| GwbError::new(e.code, e.message.clone()))?;
+    let anatomy = template.state_anatomy().ok_or_else(|| {
+        GwbError::new(
+            "GTM-STATELESS",
+            format!(
+                "template `{}` declares no state anatomy — nothing to fit",
+                template.id()
+            ),
+        )
+    })?;
+    let channel = req(opts, "channel")?;
+    let decl = anatomy.displacement(&channel).ok_or_else(|| {
+        GwbError::new(
+            "GTM-STATE-CHANNEL",
+            format!("channel `{channel}` is not declared in the template's displacement anatomy"),
+        )
+    })?;
+    let body_bytes = read_file(&req(opts, "body-glb")?)?;
+    let body = BodySurface::load(&body_bytes, None)?;
+    // The panel's atlas rect, from the base build's fit
+    // report (panels[].uv_rect is [x, y, width, height]).
+    let report_text = read_text(&req(opts, "report")?)?;
+    let report: Value = serde_json::from_str(&report_text)
+        .map_err(|e| GwbError::field(format!("fit report parse: {e}")))?;
+    let rect = report
+        .get("panels")
+        .and_then(Value::as_array)
+        .and_then(|panels| {
+            panels
+                .iter()
+                .find(|p| p.get("name").and_then(Value::as_str) == Some(decl.panel.as_str()))
+                .and_then(|p| p.get("uv_rect"))
+                .and_then(Value::as_array)
+        })
+        .map(|r| {
+            [
+                r[0].as_f64().unwrap_or(0.0),
+                r[1].as_f64().unwrap_or(0.0),
+                r[2].as_f64().unwrap_or(1.0),
+                r[3].as_f64().unwrap_or(1.0),
+            ]
+        });
+    let (positions, indices, uvs) =
+        panel_mesh_from_glb(&req(opts, "glb")?, &decl.panel, rect)?;
+    let (target, _, _) = panel_mesh_from_glb(&req(opts, "target-glb")?, &decl.panel, rect)?;
+    let (dir, scale, rel) =
+        fit_declaration(&body, &positions, &indices, &uvs, decl, &target)?;
+    let bar: f64 = opts
+        .get("bar")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0.35);
+    println!(
+        "state-fit: channel {} on panel {} ({} vertices)",
+        decl.channel,
+        decl.panel,
+        positions.len()
+    );
+    println!(
+        "state-fit: candidate declaration: dir_uv [{:.4}, {:.4}], max_slide_m {:.4}",
+        dir[0], dir[1], scale
+    );
+    println!("state-fit: relative residual {rel:.4} (bar {bar:.2})");
+    if rel > bar {
+        return Err(GwbError::new(
+            "GWB-STATE-FIT",
+            format!(
+                "the hand pose leaves a relative residual of {rel:.4} against the \
+                 surface-slide family — the loose-bake case: this displacement is not \
+                 a slide over the declared region, and no declaration is emitted"
+            ),
+        ));
+    }
+    println!("state-fit: candidate only — adopting it into the template is a separate act");
+    Ok(())
 }
