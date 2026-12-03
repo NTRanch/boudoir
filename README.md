@@ -221,7 +221,7 @@ family law, census-with-rollback) is identical on both faces.
 <details>
 <summary><strong>Versioning</strong></summary>
 
-Development register: **0.12.0** (two-register versioning — the
+Development register: **0.13.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 0.10.0 lands the haptics family (`haptic-template/1`): the
 haptic structure and the fleet's 18 ache character profiles
@@ -237,6 +237,16 @@ declaration of its `ache.game/v1` surface, binding
 an enrolled game profile by freeze — Strobe's
 declaration is the first enrolment (openble-ache
 alignment tranche G4). Catalogue 239 → 241.
+0.13.0 lands the device-profile format
+(`ble-device-profile/1`): the generic-BLE enrolment
+wizard's frozen device-class artefacts enrolled as
+class data under the anchor split — the document
+carries anchor_kind only, and the concrete anchor
+lives in ache's binding, where ache's loader verifies
+the completed bytes against the recorded profile
+freeze (generic-BLE tranche T5). The fourteen
+wizard-frozen profiles are the first enrolments.
+Catalogue 241 → 256.
 
 </details>
 

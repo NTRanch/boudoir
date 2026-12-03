@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(241));
+    assert_eq!(census["checked"], json!(256));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(241));
+    assert_eq!(a["count"], json!(256));
 }
 
 #[test]
@@ -1674,6 +1674,162 @@ fn game_declaration_tampered_read_refused() {
     let store = Store::open(&dir).expect("store opens");
     let err = store
         .get_document("strobe-game-declaration")
+        .expect_err("tampered freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+}
+
+// ----------------------------------------------------------------
+// The device-profile format (generic-BLE tranche T5)
+// ----------------------------------------------------------------
+
+const DEVICE_PROFILE_IDS: [&str; 14] = [
+    "achesimalert-8f00c4f9",
+    "achesimdrop-67606e2a",
+    "achesimdropdur-eced48fe",
+    "achesimmulti-87853284",
+    "achesimmulti-f31b1c1f",
+    "achesimstopdrop-673e8556",
+    "achesimsw-33fefe3a",
+    "achesimsw-87a840de",
+    "achesimtwin-3612ff62",
+    "achesimtwin-3f6b91e6",
+    "achesimuart-5a47c423",
+    "achesimuart-7296d094",
+    "achesimuart-f9569c2c",
+    "achesimwriteonly-a59cae29",
+];
+
+#[test]
+fn device_profiles_present_and_valid() {
+    // The structure and all fourteen wizard-frozen
+    // profiles are enrolled; each validates against the
+    // structure through the tool surface. The
+    // per-profile freeze table of record is
+    // T5-RECORD.md. The catalogue carries exactly the
+    // structure plus the fourteen instances of this
+    // format.
+    let mut store = shipped();
+    let (entry, _doc) = store
+        .get_document("device-profile-structure")
+        .expect("device-profile structure reads");
+    assert_eq!(entry.family, "haptics");
+    let count = store
+        .entries()
+        .iter()
+        .filter(|e| e.format == "ble-device-profile/1")
+        .count();
+    assert_eq!(count, 15, "structure plus fourteen instances");
+    for id in DEVICE_PROFILE_IDS {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+    }
+}
+
+#[test]
+fn device_profile_unverified_channel_carried() {
+    // The multi-channel profile whose rotate stop was
+    // never verified enrols with that channel carried,
+    // named, and unverified — not dropped, not offered
+    // up as verified. (Whether it may bind is ache's
+    // loader law, exercised on the ache side.)
+    let (_entry, document) = shipped()
+        .get_document("achesimmulti-87853284")
+        .expect("multi profile reads");
+    let channels = document["profile"]["channels"]
+        .as_array()
+        .expect("channels");
+    assert_eq!(channels.len(), 2);
+    let rotate = channels
+        .iter()
+        .find(|c| c["name"] == json!("rotate"))
+        .expect("rotate channel carried");
+    assert_eq!(rotate["stop"]["verified"], json!(false));
+    let vibrate = channels
+        .iter()
+        .find(|c| c["name"] == json!("vibrate"))
+        .expect("vibrate channel carried");
+    assert_eq!(vibrate["stop"]["verified"], json!(true));
+}
+
+#[test]
+fn device_profile_anchor_smuggled_refused() {
+    // CONTROL (the anchor split): a concrete anchor
+    // smuggled into the enrolled document — here inside
+    // the profile's identity, the position the wizard
+    // document carries it — refuses by name
+    // (BDR-FIELD): the concrete anchor lives in ache's
+    // binding, never in boudoir.
+    let mut document = shipped_doc("achesimuart-5a47c423");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-anchor"));
+    obj["profile"]["identity"]["anchor"] = json!("C0:00:00:00:00:11");
+    let (_dir, out) = enrol_into_scratch("device-anchor", document, "nsfw");
+    let err = out.expect_err("smuggled anchor must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("`anchor`"),
+        "refusal names the anchor: {}",
+        err.message
+    );
+}
+
+#[test]
+fn device_profile_channel_law_refused() {
+    // CONTROL: a channel range outside the loader's law
+    // (unified_max 21, past the gate's Vibrate maximum
+    // of 20) refuses by name (BDR-FIELD).
+    let mut document = shipped_doc("achesimuart-5a47c423");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-malformed"));
+    obj["profile"]["profile_id"] = json!("gate-device-malformed");
+    obj["profile"]["channels"][0]["unified_max"] = json!(21);
+    let (_dir, out) = enrol_into_scratch("device-malformed", document, "nsfw");
+    let err = out.expect_err("out-of-law channel must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("unified_max"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn device_profile_override_claim_refused() {
+    // CONTROL: an ache override claim nested inside a
+    // channel refuses by name (BDR-ACHE) — a device
+    // profile states what a device does, never what
+    // ache should allow.
+    let mut document = shipped_doc("achesimuart-5a47c423");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-override"));
+    obj["profile"]["profile_id"] = json!("gate-device-override");
+    obj["profile"]["channels"][0]["clamp_on_refusal"] = json!(true);
+    let (_dir, out) = enrol_into_scratch("device-override", document, "nsfw");
+    let err = out.expect_err("override claim must be refused");
+    assert_eq!(err.code, "BDR-ACHE", "got: {}", err.message);
+    assert!(
+        err.message.contains("clamp_on_refusal"),
+        "refusal names the key: {}",
+        err.message
+    );
+}
+
+#[test]
+fn device_profile_tampered_read_refused() {
+    // CONTROL: tamper one enrolled profile on disk; the
+    // read refuses by name (BDR-FREEZE), never serving
+    // the tampered bytes.
+    let dir = temp_dir("device-badfreeze");
+    copy_tree(Path::new("catalogue"), &dir);
+    let target = dir.join("templates/achesimuart-5a47c423.json");
+    let text = fs::read_to_string(&target).expect("read profile");
+    let tampered = text.replacen("AcheSimUART", "AcheSimUARU", 1);
+    assert_ne!(text, tampered, "the tamper must change the file");
+    fs::write(&target, tampered).expect("write tampered");
+    let store = Store::open(&dir).expect("store opens");
+    let err = store
+        .get_document("achesimuart-5a47c423")
         .expect_err("tampered freeze must be refused");
     assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
 }

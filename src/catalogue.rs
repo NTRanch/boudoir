@@ -61,6 +61,13 @@
 //!   three refusals, and the binding law runs against
 //!   the resolved profile. The census re-runs that
 //!   law too.
+//! - The device-profile format (generic-BLE tranche
+//!   T5) shares the structure exception for its own
+//!   structure. Its instances carry no second
+//!   reference set: the profile freeze they record
+//!   covers the concrete anchor the document
+//!   deliberately omits, and is discharged at
+//!   ache-side bind, not here.
 
 use std::path::{Path, PathBuf};
 
@@ -555,6 +562,14 @@ impl Store {
             // The game-declaration structure enrols
             // against nothing: it is the base its
             // declarations name.
+            return Ok(());
+        }
+        if format == native::DEVICE_PROFILE_FORMAT
+            && document.get("kind").and_then(Value::as_str) == Some("structure")
+        {
+            // The device-profile structure enrols
+            // against nothing: it is the base its
+            // profiles name.
             return Ok(());
         }
         let id = document

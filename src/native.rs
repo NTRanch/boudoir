@@ -182,6 +182,33 @@
 //!   sees it, and the G5 bridge refuses it by name
 //!   with the other non-pattern kinds.
 //!
+//! The device-profile format (generic-BLE tranche T5)
+//! is the haptics family's third format:
+//!
+//! - `ble-device-profile/1` — one device class's
+//!   verified encoding artefact, frozen by the
+//!   enrolment wizard and enrolled as class data. Its
+//!   own structure document (`kind: "structure"`)
+//!   admits the one instance kind (`device-profile`)
+//!   and restates the gate's capability vocabulary.
+//!   The enrolled document is the wizard document
+//!   minus its concrete anchor: the anchor split is
+//!   the format's founding law — the document carries
+//!   `anchor_kind` and the class data only, and the
+//!   concrete anchor lives in ache's operator
+//!   binding, completing the frozen bytes at bind
+//!   time, where ache's `ble-device-profile/1` loader
+//!   verifies them against the recorded profile
+//!   freeze (only the anchor the profile was frozen
+//!   against reconstructs them). Consumption is
+//!   verify-then-bind, never a program load:
+//!   `ache_program_load` never sees a device profile.
+//!   Like the game declaration, it is a sibling
+//!   format rather than a fourth `haptic-template/1`
+//!   kind — the haptics structure is freeze-pinned by
+//!   its instances and declares its three kinds
+//!   closed (the G4 precedent).
+//!
 //! The ache law is mechanical, not prose-only: a fixed
 //! vocabulary of override claims (`FORBIDDEN_STEP_CLAIMS`)
 //! refuses by name (`BDR-ACHE`) wherever it appears in
@@ -235,7 +262,9 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "manga-template/1" | "balloon-template/1" | "manga-page-spec/1" => Some("manga"),
         "game-pattern-template/1" => Some("game-pattern"),
         "kotama-style-spec/1" | "kotama-job/1" => Some("kotama-style"),
-        "haptic-template/1" | "ache-game-declaration/1" => Some("haptics"),
+        "haptic-template/1" | "ache-game-declaration/1" | "ble-device-profile/1" => {
+            Some("haptics")
+        }
         _ => None,
     }
 }
@@ -264,6 +293,7 @@ pub fn is_instance_format(format: &str) -> bool {
             | "manga-page-spec/1"
             | "haptic-template/1"
             | "ache-game-declaration/1"
+            | "ble-device-profile/1"
     )
 }
 
@@ -2431,6 +2461,64 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
             }
             Ok(())
         }
+        "ble-device-profile/1" => {
+            let ctx = "ble-device-profile";
+            let kind = document
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let kinds = base
+                .get("kinds")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    BdrError::field("base structure: missing `kinds` array".to_string())
+                })?;
+            let mut admitted: Option<Vec<String>> = None;
+            for entry in kinds {
+                if entry.get("kind").and_then(Value::as_str) == Some(kind) {
+                    let fields = entry.get("fields").ok_or_else(|| {
+                        BdrError::field(format!(
+                            "base structure: kind `{kind}` carries no `fields`"
+                        ))
+                    })?;
+                    admitted = Some(str_arr(fields, "base structure kind fields")?);
+                }
+            }
+            let admitted = admitted.ok_or_else(|| {
+                BdrError::field(format!(
+                    "{ctx}: kind `{kind}` is not admitted by the base structure"
+                ))
+            })?;
+            let obj = document.as_object().expect("envelope checked object");
+            for key in obj.keys() {
+                if !admitted.contains(key) {
+                    return Err(BdrError::field(format!(
+                        "{ctx}: field `{key}` is not admitted by the base structure for kind `{kind}`"
+                    )));
+                }
+            }
+            // The anchor kind is class data the structure
+            // restates: the instance's stated kind must be
+            // one the base structure's vocabulary carries.
+            let base_kinds = str_arr(
+                base.get("anchor_kinds").ok_or_else(|| {
+                    BdrError::field("base structure: missing `anchor_kinds`".to_string())
+                })?,
+                "base structure anchor_kinds",
+            )?;
+            let anchor_kind = document
+                .get("profile")
+                .and_then(|p| p.get("identity"))
+                .and_then(|i| i.get("anchor_kind"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !base_kinds.iter().any(|k| k == anchor_kind) {
+                return Err(BdrError::field(format!(
+                    "{ctx}: anchor kind `{anchor_kind}` is not in the base structure's vocabulary"
+                )));
+            }
+            Ok(())
+        }
         "haptic-template/1" => {
             let ctx = "haptic-template";
             let kind = document
@@ -4206,6 +4294,613 @@ pub fn validate_declaration_against_profile(
     Ok(())
 }
 
+/// The device-profile format (`ble-device-profile/1`,
+/// family `haptics`): one device class's verified
+/// encoding artefact, frozen by the generic-BLE
+/// enrolment wizard and enrolled here as class data
+/// (tranche T5). Its own structure document
+/// (`kind: "structure"`) admits the one instance kind,
+/// `device-profile`. The enrolled document is the
+/// wizard document minus its concrete anchor — the
+/// anchor split is the format's founding law, and the
+/// recorded profile freeze (which covers the anchor)
+/// is discharged at ache-side bind, where the
+/// operator's anchor completes the bytes and ache's
+/// loader verifies them. Like the game declaration,
+/// it carries its own format rather than a fourth
+/// `haptic-template/1` kind: the haptics structure is
+/// freeze-pinned by its instances and declares its
+/// three kinds closed (the G4 precedent).
+pub const DEVICE_PROFILE_FORMAT: &str = "ble-device-profile/1";
+
+/// The instance kinds the device-profile structure of
+/// record admits: the one kind, `device-profile`.
+pub const DEVICE_PROFILE_KINDS: [&str; 1] = ["device-profile"];
+
+/// The top-level fields of a `device-profile`
+/// instance, in the structure's admitted order.
+pub const DEVICE_PROFILE_FIELDS: [&str; 9] = [
+    "base_template",
+    "device_name",
+    "format",
+    "id",
+    "kind",
+    "profile",
+    "profile_freeze_sha256",
+    "provenance",
+    "version",
+];
+
+/// The top-level fields of the device-profile
+/// structure document.
+pub const DEVICE_PROFILE_STRUCTURE_FIELDS: [&str; 10] = [
+    "ache_law",
+    "anchor_kinds",
+    "capabilities",
+    "consumption_law",
+    "format",
+    "id",
+    "kind",
+    "kinds",
+    "provenance",
+    "version",
+];
+
+/// The fields of the enrolled profile body: the wizard
+/// document verbatim, minus its `freeze_sha256` (which
+/// the envelope carries as `profile_freeze_sha256`) and
+/// with `identity` reduced to the anchor kind.
+pub const DEVICE_PROFILE_PROFILE_FIELDS: [&str; 6] = [
+    "channels",
+    "device_name",
+    "enrolment",
+    "format",
+    "identity",
+    "profile_id",
+];
+
+/// The fields of one enrolled channel, exactly as the
+/// wizard freezes them.
+pub const DEVICE_PROFILE_CHANNEL_FIELDS: [&str; 13] = [
+    "capability",
+    "char_uuid",
+    "device_max",
+    "family",
+    "hold_behaviour",
+    "max_pulse_ms",
+    "name",
+    "notify_uuid",
+    "range_note",
+    "service_uuid",
+    "stop",
+    "unified_max",
+    "verb",
+];
+
+/// The fields of the enrolment evidence summary.
+pub const DEVICE_PROFILE_ENROLMENT_FIELDS: [&str; 6] = [
+    "attestations",
+    "excluded",
+    "outcome",
+    "ranking",
+    "steps",
+    "wizard",
+];
+
+/// The fields of one enrolment probe step.
+pub const DEVICE_PROFILE_STEP_FIELDS: [&str; 12] = [
+    "attested_stopped",
+    "attested_vibrated",
+    "char_uuid",
+    "encoding",
+    "evidence",
+    "level",
+    "level_replies",
+    "phase",
+    "readback",
+    "service_uuid",
+    "stop_replies",
+    "stop_verified",
+];
+
+/// The gate-vocabulary capabilities a channel may name:
+/// the feature table of ache's `ble-device-profile/1`
+/// loader, restated here under the no-drift law, as the
+/// game declaration restates the game surface's
+/// vocabularies.
+pub const DEVICE_PROFILE_CAPABILITIES: [&str; 10] = [
+    "All",
+    "Depth",
+    "Fingering",
+    "Oscillate",
+    "Pump",
+    "Rotate",
+    "Stroke",
+    "Suction",
+    "Thrusting",
+    "Vibrate",
+];
+
+/// The per-capability maximum on the unified scale,
+/// from the same loader table: a channel's
+/// `unified_max` sits within 1..=max for its capability.
+fn device_profile_api_max(capability: &str) -> Option<u64> {
+    Some(match capability {
+        "Vibrate" => 20,
+        "Rotate" => 20,
+        "Pump" => 3,
+        "Thrusting" => 20,
+        "Fingering" => 20,
+        "Suction" => 20,
+        "Depth" => 3,
+        "Stroke" => 100,
+        "Oscillate" => 20,
+        "All" => 20,
+        _ => return None,
+    })
+}
+
+/// The anchor kinds the wizard produces: a static
+/// address, or a session fingerprint for a
+/// rotating-address unit. (A bonded-identity kind is
+/// named for a later tranche; it is not admitted here.)
+pub const DEVICE_PROFILE_ANCHOR_KINDS: [&str; 2] = ["session", "static-address"];
+
+/// The encoding families the loader enrols: A (ASCII
+/// verb), C (single-write byte), E (Bluetooth alert
+/// level). Framed-binary discovery is excluded.
+pub const DEVICE_PROFILE_FAMILIES: [&str; 3] = ["A", "C", "E"];
+
+/// What a channel does with a held level, per the
+/// reference loader's vocabulary.
+pub const DEVICE_PROFILE_HOLD_BEHAVIOURS: [&str; 2] = ["duration", "persists"];
+
+/// The device-profile format's intrinsic pass,
+/// dispatched on the document's `kind`: the structure,
+/// and the one instance kind.
+fn validate_device_profile(document: &Value) -> BdrResult<()> {
+    let obj = document.as_object().expect("envelope checked object");
+    let kind = obj
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            BdrError::field("ble-device-profile: `kind` must be a string".to_string())
+        })?;
+    match kind {
+        "structure" => validate_device_profile_structure(document),
+        "device-profile" => validate_device_profile_instance(document),
+        other => Err(BdrError::field(format!(
+            "ble-device-profile: unknown kind `{other}`"
+        ))),
+    }
+}
+
+/// The device-profile structure: the kind vocabulary,
+/// the gate's capability vocabulary and the anchor-kind
+/// vocabulary restated, and the format's law
+/// statements. The structure carries vocabulary and
+/// law only — no device's content.
+fn validate_device_profile_structure(document: &Value) -> BdrResult<()> {
+    let ctx = "ble-device-profile";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(obj, &DEVICE_PROFILE_STRUCTURE_FIELDS, ctx)?;
+    let kinds = req_arr(obj, "kinds", ctx)?;
+    let mut seen: Vec<String> = Vec::new();
+    for (i, entry) in kinds.iter().enumerate() {
+        let ectx = format!("{ctx}.kinds[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        exact_fields(entry, &["fields", "kind", "law"], &ectx)?;
+        let name = req_str(entry, "kind", &ectx)?;
+        if !DEVICE_PROFILE_KINDS.contains(&name) {
+            return Err(BdrError::field(format!(
+                "{ectx}: unknown instance kind `{name}`"
+            )));
+        }
+        if seen.iter().any(|s| s == name) {
+            return Err(BdrError::field(format!(
+                "{ectx}: duplicate instance kind `{name}`"
+            )));
+        }
+        seen.push(name.to_string());
+        let fields = str_arr(
+            entry.get("fields").expect("field present"),
+            &format!("{ectx}.fields"),
+        )?;
+        req_str(entry, "law", &ectx)?;
+        if name == "device-profile" {
+            // The admitted field set of the kind is the
+            // field law the intrinsic pass enforces —
+            // the two statements of it may not drift.
+            let mut admitted = fields.clone();
+            admitted.sort();
+            let mut enforced: Vec<&str> = DEVICE_PROFILE_FIELDS.to_vec();
+            enforced.sort();
+            if admitted.iter().map(String::as_str).collect::<Vec<_>>() != enforced {
+                return Err(BdrError::field(format!(
+                    "{ectx}: `fields` must admit exactly the device-profile field law"
+                )));
+            }
+        }
+    }
+    for name in DEVICE_PROFILE_KINDS {
+        if !seen.iter().any(|s| s == name) {
+            return Err(BdrError::field(format!(
+                "{ctx}.kinds: the structure must admit the kind `{name}`"
+            )));
+        }
+    }
+    // The restated vocabularies may not drift from the
+    // loader's law as this module enforces it: the
+    // capabilities are the gate's feature vocabulary,
+    // the anchor kinds are the wizard's, restated whole.
+    let capabilities = str_arr(
+        obj.get("capabilities").expect("field present"),
+        &format!("{ctx}.capabilities"),
+    )?;
+    let mut capability_seen: Vec<String> = Vec::new();
+    for capability in &capabilities {
+        if !DEVICE_PROFILE_CAPABILITIES.contains(&capability.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}.capabilities: unknown capability `{capability}` (the gate's feature vocabulary)"
+            )));
+        }
+        if capability_seen.contains(capability) {
+            return Err(BdrError::field(format!(
+                "{ctx}.capabilities: duplicate capability `{capability}`"
+            )));
+        }
+        capability_seen.push(capability.clone());
+    }
+    for capability in DEVICE_PROFILE_CAPABILITIES {
+        if !capability_seen.iter().any(|c| c == capability) {
+            return Err(BdrError::field(format!(
+                "{ctx}.capabilities: the structure must restate the capability `{capability}`"
+            )));
+        }
+    }
+    let anchor_kinds = str_arr(
+        obj.get("anchor_kinds").expect("field present"),
+        &format!("{ctx}.anchor_kinds"),
+    )?;
+    let mut anchor_seen: Vec<String> = Vec::new();
+    for kind in &anchor_kinds {
+        if !DEVICE_PROFILE_ANCHOR_KINDS.contains(&kind.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}.anchor_kinds: unknown anchor kind `{kind}`"
+            )));
+        }
+        if anchor_seen.contains(kind) {
+            return Err(BdrError::field(format!(
+                "{ctx}.anchor_kinds: duplicate anchor kind `{kind}`"
+            )));
+        }
+        anchor_seen.push(kind.clone());
+    }
+    for kind in DEVICE_PROFILE_ANCHOR_KINDS {
+        if !anchor_seen.iter().any(|k| k == kind) {
+            return Err(BdrError::field(format!(
+                "{ctx}.anchor_kinds: the structure must restate the anchor kind `{kind}`"
+            )));
+        }
+    }
+    req_str(obj, "ache_law", ctx)?;
+    req_str(obj, "consumption_law", ctx)?;
+    Ok(())
+}
+
+/// The anchor split, enforced mechanically: a concrete
+/// anchor — a key named exactly `anchor`, at any depth
+/// — refuses by name. The enrolled document is class
+/// data: it names the anchor *kind* the binding must
+/// supply, and the concrete anchor itself lives in
+/// ache's operator binding, never in boudoir.
+fn scan_device_anchor(value: &Value, ctx: &str) -> BdrResult<()> {
+    match value {
+        Value::Object(obj) => {
+            for (key, inner) in obj {
+                if key == "anchor" {
+                    return Err(BdrError::field(format!(
+                        "{ctx}: key `anchor` carries a concrete anchor — the enrolled document is class data (anchor_kind only); the concrete anchor lives in ache's binding, never in boudoir"
+                    )));
+                }
+                scan_device_anchor(inner, ctx)?;
+            }
+            Ok(())
+        }
+        Value::Array(items) => {
+            for item in items {
+                scan_device_anchor(item, ctx)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// One device class's profile (the intrinsic pass): the
+/// wizard document enrolled as class data, validated
+/// under the loader's channel law restated. The freeze
+/// the envelope records is not recomputed here — it
+/// covers the concrete anchor, which this document
+/// deliberately does not carry; it is discharged at
+/// bind time by ache's loader over the completed bytes
+/// (the structure's consumption law).
+fn validate_device_profile_instance(document: &Value) -> BdrResult<()> {
+    let ctx = "ble-device-profile";
+    let obj = document.as_object().expect("envelope checked object");
+    // The ache-claims scan runs first, before field law
+    // (the haptics ordering), and the anchor scan with
+    // it: both are claims the document may not carry in
+    // any position, named before shape is judged.
+    scan_ache_claims(document, ctx)?;
+    scan_device_anchor(document, ctx)?;
+    exact_fields(obj, &DEVICE_PROFILE_FIELDS, ctx)?;
+    let base_ref = req_obj(obj, "base_template", ctx)?;
+    exact_fields(
+        base_ref,
+        &["format", "id", "sha256"],
+        &format!("{ctx}.base_template"),
+    )?;
+    req_str(base_ref, "id", &format!("{ctx}.base_template"))?;
+    let base_format = req_str(base_ref, "format", &format!("{ctx}.base_template"))?;
+    if base_format != DEVICE_PROFILE_FORMAT {
+        return Err(BdrError::field(format!(
+            "{ctx}.base_template: `format` must be `{DEVICE_PROFILE_FORMAT}`, got `{base_format}`"
+        )));
+    }
+    req_sha256(base_ref, "sha256", &format!("{ctx}.base_template"))?;
+
+    let id = req_str(obj, "id", ctx)?;
+    let device_name = req_str(obj, "device_name", ctx)?;
+    req_sha256(obj, "profile_freeze_sha256", ctx)?;
+
+    let profile = req_obj(obj, "profile", ctx)?;
+    let pctx = format!("{ctx}.profile");
+    exact_fields(profile, &DEVICE_PROFILE_PROFILE_FIELDS, &pctx)?;
+    let profile_format = req_str(profile, "format", &pctx)?;
+    if profile_format != DEVICE_PROFILE_FORMAT {
+        return Err(BdrError::field(format!(
+            "{pctx}: `format` must be `{DEVICE_PROFILE_FORMAT}`, got `{profile_format}`"
+        )));
+    }
+    let profile_id = req_str(profile, "profile_id", &pctx)?;
+    if profile_id != id {
+        return Err(BdrError::field(format!(
+            "{pctx}: `profile_id` `{profile_id}` does not equal the document id `{id}`"
+        )));
+    }
+    let profile_device = req_str(profile, "device_name", &pctx)?;
+    if profile_device != device_name {
+        return Err(BdrError::field(format!(
+            "{pctx}: `device_name` `{profile_device}` does not equal the document's `{device_name}`"
+        )));
+    }
+    // Identity, reduced to the class datum: the kind of
+    // anchor the binding must supply. The concrete
+    // anchor itself was refused above, at any depth.
+    let identity = req_obj(profile, "identity", &pctx)?;
+    exact_fields(identity, &["anchor_kind"], &format!("{pctx}.identity"))?;
+    let anchor_kind = req_str(identity, "anchor_kind", &format!("{pctx}.identity"))?;
+    if !DEVICE_PROFILE_ANCHOR_KINDS.contains(&anchor_kind) {
+        return Err(BdrError::field(format!(
+            "{pctx}.identity: unknown anchor kind `{anchor_kind}` (one of {})",
+            DEVICE_PROFILE_ANCHOR_KINDS.join(", ")
+        )));
+    }
+    validate_device_profile_channels(profile, &pctx)?;
+    validate_device_profile_enrolment(profile, &pctx)?;
+    Ok(())
+}
+
+/// The channel law, mirrored rule-for-rule from ache's
+/// loader: the capability vocabulary and its unified
+/// maxima, the enrolable families A/C/E with Family E
+/// pinned to the alert range, a verb on every Family A
+/// channel, and the per-channel stop state carried as
+/// evidence — a channel whose stop was not verified is
+/// carried, named, and unmapped, never dropped.
+fn validate_device_profile_channels(
+    profile: &Map<String, Value>,
+    pctx: &str,
+) -> BdrResult<()> {
+    let channels = req_arr(profile, "channels", pctx)?;
+    let mut names: Vec<String> = Vec::new();
+    for (i, channel) in channels.iter().enumerate() {
+        let cctx = format!("{pctx}.channels[{i}]");
+        let channel = channel
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{cctx}: must be an object")))?;
+        exact_fields(channel, &DEVICE_PROFILE_CHANNEL_FIELDS, &cctx)?;
+        let name = req_str(channel, "name", &cctx)?;
+        if names.iter().any(|n| n == name) {
+            return Err(BdrError::field(format!(
+                "{cctx}: duplicate channel name `{name}`"
+            )));
+        }
+        names.push(name.to_string());
+        let capability = req_str(channel, "capability", &cctx)?;
+        let api_max = device_profile_api_max(capability).ok_or_else(|| {
+            BdrError::field(format!(
+                "{cctx}: capability `{capability}` is outside the gate vocabulary"
+            ))
+        })?;
+        req_str(channel, "service_uuid", &cctx)?;
+        req_str(channel, "char_uuid", &cctx)?;
+        match channel.get("notify_uuid") {
+            Some(Value::Null) | None => {}
+            Some(Value::String(_)) => {}
+            Some(_) => {
+                return Err(BdrError::field(format!(
+                    "{cctx}: `notify_uuid` must be a string or null"
+                )));
+            }
+        }
+        let family = req_str(channel, "family", &cctx)?;
+        if !DEVICE_PROFILE_FAMILIES.contains(&family) {
+            return Err(BdrError::field(format!(
+                "{cctx}: family `{family}` is not an enrolable family (A/C/E only; framed-binary discovery is excluded)"
+            )));
+        }
+        match channel.get("verb") {
+            Some(Value::String(verb)) => {
+                if family == "A" && verb.trim().is_empty() {
+                    return Err(BdrError::field(format!(
+                        "{cctx}: family A channel carries no verb"
+                    )));
+                }
+            }
+            Some(Value::Null) | None => {
+                if family == "A" {
+                    return Err(BdrError::field(format!(
+                        "{cctx}: family A channel carries no verb"
+                    )));
+                }
+            }
+            Some(_) => {
+                return Err(BdrError::field(format!(
+                    "{cctx}: `verb` must be a string or null"
+                )));
+            }
+        }
+        let device_max = haptic_pattern_int(channel, "device_max", true, 0, &cctx)?;
+        if device_max == 0 {
+            return Err(BdrError::field(format!(
+                "{cctx}: `device_max` must be at least 1"
+            )));
+        }
+        if family == "E" && device_max != 2 {
+            return Err(BdrError::field(format!(
+                "{cctx}: family E device_max must be 2 (the alert-level range), got {device_max}"
+            )));
+        }
+        let unified_max = haptic_pattern_int(channel, "unified_max", true, 0, &cctx)?;
+        if unified_max == 0 || unified_max > api_max {
+            return Err(BdrError::field(format!(
+                "{cctx}: `unified_max` {unified_max} is outside 1..={api_max} for {capability}"
+            )));
+        }
+        let stop = req_obj(channel, "stop", &cctx)?;
+        exact_fields(stop, &["evidence", "verified"], &format!("{cctx}.stop"))?;
+        if !stop
+            .get("verified")
+            .is_some_and(Value::is_boolean)
+        {
+            return Err(BdrError::field(format!(
+                "{cctx}.stop: `verified` must be a boolean"
+            )));
+        }
+        req_str(stop, "evidence", &format!("{cctx}.stop"))?;
+        let hold = req_str(channel, "hold_behaviour", &cctx)?;
+        if !DEVICE_PROFILE_HOLD_BEHAVIOURS.contains(&hold) {
+            return Err(BdrError::field(format!(
+                "{cctx}: unknown hold_behaviour `{hold}` (one of {})",
+                DEVICE_PROFILE_HOLD_BEHAVIOURS.join(", ")
+            )));
+        }
+        haptic_pattern_int(channel, "max_pulse_ms", true, 0, &cctx)?;
+        if !channel.get("range_note").is_some_and(Value::is_string) {
+            return Err(BdrError::field(format!(
+                "{cctx}: `range_note` must be a string"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The enrolment evidence summary: the wizard's own
+/// record of how the profile was earned — attestation
+/// count, the services excluded from candidacy, the
+/// candidate ranking, and the probe steps. Carried as
+/// evidence, checked for shape; the attestation itself
+/// is the operator's, made at enrolment time.
+fn validate_device_profile_enrolment(
+    profile: &Map<String, Value>,
+    pctx: &str,
+) -> BdrResult<()> {
+    let enrolment = req_obj(profile, "enrolment", pctx)?;
+    let ectx = format!("{pctx}.enrolment");
+    exact_fields(enrolment, &DEVICE_PROFILE_ENROLMENT_FIELDS, &ectx)?;
+    haptic_pattern_int(enrolment, "attestations", true, 0, &ectx)?;
+    let outcome = req_str(enrolment, "outcome", &ectx)?;
+    if outcome != "enrolled" {
+        return Err(BdrError::field(format!(
+            "{ectx}: `outcome` must be `enrolled`, got `{outcome}` — only a completed enrolment enrols"
+        )));
+    }
+    let wizard = req_str(enrolment, "wizard", &ectx)?;
+    if wizard != "enrolment-wizard/1" {
+        return Err(BdrError::field(format!(
+            "{ectx}: `wizard` must be `enrolment-wizard/1`, got `{wizard}`"
+        )));
+    }
+    let excluded = enrolment
+        .get("excluded")
+        .and_then(Value::as_array)
+        .ok_or_else(|| BdrError::field(format!("{ectx}: `excluded` must be an array")))?;
+    for (i, entry) in excluded.iter().enumerate() {
+        let xctx = format!("{ectx}.excluded[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{xctx}: must be an object")))?;
+        exact_fields(entry, &["char_uuid", "service_uuid"], &xctx)?;
+        req_str(entry, "char_uuid", &xctx)?;
+        req_str(entry, "service_uuid", &xctx)?;
+    }
+    let ranking = req_arr(enrolment, "ranking", &ectx)?;
+    for (i, entry) in ranking.iter().enumerate() {
+        let rctx = format!("{ectx}.ranking[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{rctx}: must be an object")))?;
+        exact_fields(entry, &["char_uuid", "order", "service_uuid", "tier"], &rctx)?;
+        req_str(entry, "char_uuid", &rctx)?;
+        req_str(entry, "service_uuid", &rctx)?;
+        haptic_pattern_int(entry, "order", true, 0, &rctx)?;
+        haptic_pattern_int(entry, "tier", true, 0, &rctx)?;
+    }
+    let steps = req_arr(enrolment, "steps", &ectx)?;
+    for (i, step) in steps.iter().enumerate() {
+        let sctx = format!("{ectx}.steps[{i}]");
+        let step = step
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{sctx}: must be an object")))?;
+        exact_fields(step, &DEVICE_PROFILE_STEP_FIELDS, &sctx)?;
+        for field in ["attested_stopped", "attested_vibrated", "stop_verified"] {
+            if !step.get(field).is_some_and(Value::is_boolean) {
+                return Err(BdrError::field(format!(
+                    "{sctx}: `{field}` must be a boolean"
+                )));
+            }
+        }
+        req_str(step, "char_uuid", &sctx)?;
+        req_str(step, "service_uuid", &sctx)?;
+        req_str(step, "encoding", &sctx)?;
+        req_str(step, "evidence", &sctx)?;
+        req_str(step, "phase", &sctx)?;
+        haptic_pattern_int(step, "level", true, 0, &sctx)?;
+        str_arr_maybe_empty(
+            step.get("level_replies").expect("field present"),
+            &format!("{sctx}.level_replies"),
+        )?;
+        str_arr_maybe_empty(
+            step.get("stop_replies").expect("field present"),
+            &format!("{sctx}.stop_replies"),
+        )?;
+        match step.get("readback") {
+            Some(Value::Null) | None => {}
+            Some(value) if value.as_u64().is_some() => {}
+            Some(_) => {
+                return Err(BdrError::field(format!(
+                    "{sctx}: `readback` must be a non-negative integer or null"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Validate a native-family document (anything but the
 /// clothing family, which `garment.rs` owns).
 pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
@@ -4232,6 +4927,7 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "kotama-job/1" => validate_kotama_job(document)?,
         "haptic-template/1" => validate_haptic(document)?,
         "ache-game-declaration/1" => validate_game_declaration(document)?,
+        "ble-device-profile/1" => validate_device_profile(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"

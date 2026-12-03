@@ -952,3 +952,69 @@ the other non-pattern kinds. First enrolment:
 binding the scene-sync profile, generated from the
 title's operator config of record and checked against
 its real event stream (the G1 fixtures).
+
+### `ble-device-profile/1` — the device profile (generic-BLE T5, 2026-12-03)
+
+The haptics family's third format is the device half
+of the alignment: one device class's verified
+encoding artefact, frozen by the generic-BLE
+enrolment wizard (`enrolment-wizard/1`) and enrolled
+here as class data. Its own structure document
+(`device-profile-structure`, `kind: "structure"`)
+enrols against nothing and admits the one instance
+kind, `device-profile`, restating the gate's
+capability vocabulary (the `ble-device-profile/1`
+loader's feature table) and the wizard's anchor
+kinds under a no-drift law. It is a sibling format
+rather than a fourth `haptic-template/1` kind, on
+the G4 precedent: the haptics structure is
+freeze-pinned by its enrolled instances and declares
+its three kinds closed.
+
+An instance carries: the device name; the recorded
+`profile_freeze_sha256` — the wizard's freeze over
+the complete profile document; and `profile`, the
+wizard document verbatim minus its freeze field and
+minus the concrete anchor. The **anchor split** is
+the format's founding law: `profile.identity` is
+reduced to `anchor_kind` (a static address, or a
+session fingerprint for a rotating-address unit),
+and a concrete anchor — an `anchor` key anywhere in
+the document, at any depth — refuses by name in the
+intrinsic pass. The concrete anchor lives in ache's
+operator binding, never in boudoir. Inside the
+profile, the channel law mirrors ache's loader rule
+for rule: the capability vocabulary and its unified
+maxima, the enrolable families A/C/E with Family E
+pinned to the alert range (device_max exactly 2), a
+verb on every Family A channel, hold behaviour and
+pulse caps, and the per-channel stop state carried
+as evidence — a channel whose stop was not verified
+at enrolment is carried, named, and unmapped, never
+silently dropped. The enrolment evidence summary
+(attestations, excluded services, candidate ranking,
+probe steps) enrols with it, checked for shape. The
+`BDR-ACHE` override vocabulary refuses anywhere in
+the document, before field law runs, as for every
+haptics format: a profile states what a device
+*does*, never what ache should *allow*.
+
+Consumption is **verify-then-bind**, never a program
+load: boudoir serves the document; the operator
+supplies the concrete anchor for one physical unit;
+the ache-side consumer (`ache-boudoir-bind`)
+completes the frozen wizard document with that
+anchor and ache's loader verifies it — the recorded
+profile freeze is recomputed over the completed
+bytes, so only the anchor the profile was frozen
+against reconstructs them, and a profile with no
+stop-verified channel refuses enrolment by name
+(`enrolment_refused_no_verified_stop`). The binding
+may narrow the profile's range, never widen it.
+`ache_program_load` never sees a device profile, and
+the G5 loader bridge refuses it by name with the
+other non-pattern kinds. First enrolments: the
+fourteen wizard-frozen profiles of the generic-BLE
+programme's T3/T4 tranches (the AcheSim UART,
+single-write, multi, twin, write-only, alert, DROP,
+DROP-duration, and stop-drop classes).
