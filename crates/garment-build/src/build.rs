@@ -62,6 +62,11 @@ pub struct BuildOptions {
     /// when absent, materials stay id-only (the draft-gate
     /// form).
     pub materials: Option<MaterialsDoc>,
+    /// Garment state-effects S2: build one instance state
+    /// with its displacement morphs and run the G4-S census
+    /// against the state's table. `None` is the stateless
+    /// build — byte-identical output, the regression fence.
+    pub state: Option<crate::state::StateRequest>,
     /// Emit TEXCOORD_0 from the loft's ring
     /// parameterization. The off switch exists as the
     /// planted control for the U1 acceptance check: a
@@ -75,6 +80,7 @@ impl Default for BuildOptions {
             form: OutputForm::Sewn,
             materials: None,
             uv: true,
+            state: None,
         }
     }
 }
@@ -85,13 +91,16 @@ pub struct BuildOutput {
     pub draft_freeze: String,
     pub report_doc: Value,
     pub report_freeze: String,
+    /// Set when the build carried a state request (even an
+    /// all-zero one, whose GLB is the stateless build).
+    pub state_outcome: Option<crate::state::StateBuildOutcome>,
 }
 
-struct PanelGeometry {
+pub struct PanelGeometry {
     /// Welded vertex indices per ring.
-    rings: Vec<Vec<usize>>,
+    pub rings: Vec<Vec<usize>>,
     /// Triangle indices grouped for this panel.
-    indices: Vec<u32>,
+    pub indices: Vec<u32>,
 }
 
 /// Per-panel clearance split by ring closure kind.
@@ -613,6 +622,135 @@ pub fn build(
         .as_ref()
         .map(|pt| shared_tangent_array(pt, &vert_home, &normals));
 
+    // ---- STATE (garment state-effects S2): displacement
+    // morphs + the G4-S census ----
+    // The morph fields are generated on the finished vertex
+    // set (post STRIP-REFINE, post TRANSFER — the set the
+    // GLB carries), so builder-inserted vertices displace
+    // exactly like drafted ones. The census runs at the
+    // requested amounts against the state's table and gates
+    // the build by name. All amounts zero -> no morphs and
+    // no report section: the output is the stateless build,
+    // byte for byte.
+    let mut state_morphs: Option<Vec<(String, Vec<[f32; 3]>)>> = None;
+    let mut state_outcome: Option<crate::state::StateBuildOutcome> = None;
+    if let Some(req) = &options.state {
+        crate::state::validate_amounts(&req.anatomy, &req.amounts)?;
+        let layout = panel_uv_layout(&draft, &panel_geoms, &verts);
+        let uv_maps = panel_frac_maps(&layout, &panel_geoms);
+        let mut unit_fields: Vec<(String, Vec<[f32; 3]>)> = Vec::new();
+        for decl in &req.anatomy.displacements {
+            let pi = draft
+                .panels
+                .iter()
+                .position(|p| p.name == decl.panel)
+                .ok_or_else(|| {
+                    GwbError::new(
+                        "GTM-STATE-PANEL",
+                        format!(
+                            "displacement channel `{}` names panel `{}`, which the garment \
+                             does not declare",
+                            decl.channel, decl.panel
+                        ),
+                    )
+                })?;
+            let geom = &panel_geoms[pi];
+            let mut order: Vec<usize> =
+                geom.indices.iter().map(|&i| i as usize).collect();
+            order.sort_unstable();
+            order.dedup();
+            let positions: Vec<[f32; 3]> = order.iter().map(|&g| verts[g]).collect();
+            let uvs: Vec<[f64; 2]> = order
+                .iter()
+                .map(|&g| {
+                    let uv = uv_maps[pi][&g];
+                    [uv[0] as f64, uv[1] as f64]
+                })
+                .collect();
+            let remap: std::collections::HashMap<usize, u32> = order
+                .iter()
+                .enumerate()
+                .map(|(i, &g)| (g, i as u32))
+                .collect();
+            let indices: Vec<u32> =
+                geom.indices.iter().map(|&g| remap[&(g as usize)]).collect();
+            let field = crate::state::generate_field(
+                body,
+                &positions,
+                &indices,
+                &uvs,
+                decl,
+                decl.dir_uv,
+                decl.max_slide_m,
+            );
+            let mut global = vec![[0f32; 3]; verts.len()];
+            for (k, &g) in order.iter().enumerate() {
+                global[g] = field[k];
+            }
+            unit_fields.push((decl.channel.clone(), global));
+        }
+        let displaced =
+            crate::state::displaced_positions(&verts, &unit_fields, &req.amounts);
+        let panel_tris: Vec<(String, Vec<[[f32; 3]; 3]>)> = draft
+            .panels
+            .iter()
+            .zip(panel_geoms.iter())
+            .map(|(p, g)| {
+                (
+                    p.name.clone(),
+                    g.indices
+                        .chunks_exact(3)
+                        .map(|t| {
+                            [
+                                displaced[t[0] as usize],
+                                displaced[t[1] as usize],
+                                displaced[t[2] as usize],
+                            ]
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+        let verdict = crate::state::g4s_census(&displaced, &panel_tris, body, &req.table);
+        if let Some(&(code, ref detail)) = verdict.failures.first() {
+            return Err(GwbError::new(code, detail.clone()));
+        }
+        let any_nonzero = req.amounts.values().any(|a| *a != 0.0);
+        let mut emitted: Vec<String> = Vec::new();
+        if any_nonzero {
+            let scaled: Vec<(String, Vec<[f32; 3]>)> = unit_fields
+                .iter()
+                .map(|(channel, field)| {
+                    let amount = req.amounts.get(channel).copied().unwrap_or(0.0);
+                    emitted.push(channel.clone());
+                    (
+                        channel.clone(),
+                        field
+                            .iter()
+                            .map(|d| {
+                                [
+                                    (d[0] as f64 * amount) as f32,
+                                    (d[1] as f64 * amount) as f32,
+                                    (d[2] as f64 * amount) as f32,
+                                ]
+                            })
+                            .collect(),
+                    )
+                })
+                .collect();
+            state_morphs = Some(scaled);
+        }
+        state_outcome = Some(crate::state::StateBuildOutcome {
+            state_name: req.state_name.clone(),
+            emitted_channels: emitted,
+            census_rows: verdict.rows,
+        });
+    }
+    let expected_morph_names: Vec<String> = state_morphs
+        .as_ref()
+        .map(|ms| ms.iter().map(|(n, _)| n.clone()).collect())
+        .unwrap_or_default();
+
     // ---- GLB assembly ----
     let glb = assemble_glb(
         body,
@@ -634,14 +772,22 @@ pub fn build(
         body_doc,
         constants,
         None, // report freeze filled below via placeholder pass
+        state_morphs.as_deref(),
     )?;
 
     // ---- CENSUS of the assembled GLB ----
-    let census = census_glb(&glb, body, options.form, draft.panels.len(), options.uv)?;
+    let census = census_glb(
+        &glb,
+        body,
+        options.form,
+        draft.panels.len(),
+        options.uv,
+        &expected_morph_names,
+    )?;
     let tri_count: usize = panel_geoms.iter().map(|g| g.indices.len() / 3).sum();
 
     // ---- REPORT ----
-    let report = make_report(
+    let mut report = make_report(
         resolved,
         body_doc,
         anchors,
@@ -662,6 +808,15 @@ pub fn build(
         panel_uvs.as_deref(),
         panel_tangents.is_some(),
     );
+    if let (Some(req), Some(outcome)) = (&options.state, &state_outcome) {
+        if !outcome.emitted_channels.is_empty() {
+            report["state"] = crate::state::report_section(
+                req,
+                &outcome.emitted_channels,
+                &outcome.census_rows,
+            );
+        }
+    }
     let report_freeze = freeze_a(&report);
     *report_sink = Some(report.clone());
 
@@ -687,8 +842,16 @@ pub fn build(
         body_doc,
         constants,
         Some(&report_freeze),
+        state_morphs.as_deref(),
     )?;
-    let census2 = census_glb(&glb, body, options.form, draft.panels.len(), options.uv)?;
+    let census2 = census_glb(
+        &glb,
+        body,
+        options.form,
+        draft.panels.len(),
+        options.uv,
+        &expected_morph_names,
+    )?;
     if census2 != census {
         return Err(GwbError::new(
             "GWB-CENSUS",
@@ -753,6 +916,7 @@ pub fn build(
         draft_freeze,
         report_doc: report,
         report_freeze,
+        state_outcome,
     })
 }
 
@@ -1553,6 +1717,97 @@ fn tri_shell_map(body: &BodySurface, shells: &ShellSet) -> Vec<u32> {
     map
 }
 
+/// One panel's negative population inside one body shell:
+/// densified sample count and worst (deepest) reading.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PanelShellPopulation {
+    pub shell: String,
+    pub negatives: usize,
+    pub worst_m: f64,
+}
+
+/// One panel's G4-S census input: total densified samples
+/// and the negative populations per shell. Positive readings
+/// carry no shell (the per-shell measure names a shell only
+/// for inside readings), so a panel absent from
+/// `populations` reads clear everywhere.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PanelCensus {
+    pub panel: String,
+    pub samples: usize,
+    pub populations: Vec<PanelShellPopulation>,
+}
+
+/// Densified per-(panel, shell) census — the G4-S measure
+/// (garment state-effects S2). Same sampling as
+/// `densified_census` (three edge midpoints + centroid per
+/// triangle), but grouped by panel and judged per shell:
+/// a sample counts against the shell the per-shell measure
+/// names for it. `verts` is the (possibly displaced) vertex
+/// set the panels' triangles index into; each panel's
+/// triangles are passed explicitly so displaced geometry is
+/// measured, not the built positions.
+pub fn panel_shell_census(
+    verts: &[[f32; 3]],
+    panels: &[(String, Vec<[[f32; 3]; 3]>)],
+    body: &BodySurface,
+) -> Vec<PanelCensus> {
+    let grid = SoupGrid::build(body);
+    let shells = shell_set(body);
+    let tri_shell = tri_shell_map(body, &shells);
+    let _ = verts;
+    panels
+        .iter()
+        .map(|(name, tris)| {
+            let mut samples: Vec<[f32; 3]> = Vec::with_capacity(tris.len() * 4);
+            for t in tris {
+                for e in 0..3 {
+                    let a = t[e];
+                    let b = t[(e + 1) % 3];
+                    samples.push([
+                        (a[0] + b[0]) / 2.0,
+                        (a[1] + b[1]) / 2.0,
+                        (a[2] + b[2]) / 2.0,
+                    ]);
+                }
+                samples.push([
+                    (t[0][0] + t[1][0] + t[2][0]) / 3.0,
+                    (t[0][1] + t[1][1] + t[2][1]) / 3.0,
+                    (t[0][2] + t[1][2] + t[2][2]) / 3.0,
+                ]);
+            }
+            let readings = shell_census(&grid, body, &shells, &tri_shell, &samples);
+            let mut by_shell: std::collections::BTreeMap<usize, (usize, f64)> =
+                std::collections::BTreeMap::new();
+            for r in &readings {
+                if r.signed_m < 0.0 {
+                    if let Some(si) = r.shell {
+                        let e = by_shell.entry(si).or_insert((0, f64::INFINITY));
+                        e.0 += 1;
+                        e.1 = e.1.min(r.signed_m);
+                    }
+                }
+            }
+            PanelCensus {
+                panel: name.clone(),
+                samples: samples.len(),
+                populations: by_shell
+                    .iter()
+                    .map(|(&si, &(negatives, worst_m))| PanelShellPopulation {
+                        shell: shells
+                            .names
+                            .get(si)
+                            .cloned()
+                            .unwrap_or_else(|| "body".to_string()),
+                        negatives,
+                        worst_m,
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
 /// One point's per-shell signed clearance: the
 /// closest-triangle signed distance when the point is
 /// inside a named shell (negative, the shell's index
@@ -2223,7 +2478,15 @@ fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// order — the iteration order of `PanelGeometry.rings` —
 /// already packed into the shared atlas rectangle.
 pub struct PanelUv {
+    /// Atlas-mapped UVs (rect offset + fraction * rect
+    /// size) — what TEXCOORD_0 carries.
     pub local: Vec<[f32; 2]>,
+    /// The raw panel parameter-space fractions in [0, 1]^2
+    /// (u: arc-length fraction around the ring, v: span
+    /// fraction from the panel's first ring) — the space
+    /// `garment-template/2` state declarations name
+    /// (state-effects S2). NOT the atlas mapping.
+    pub frac: Vec<[f32; 2]>,
     /// Atlas rectangle [x, y, width, height].
     pub rect: [f64; 4],
 }
@@ -2397,12 +2660,39 @@ fn panel_uv_layout(
                     ]
                 })
                 .collect();
-            PanelUv { local, rect }
+            let frac = raw
+                .uv
+                .iter()
+                .map(|&[u, v]| [u as f32, v as f32])
+                .collect();
+            PanelUv { local, frac, rect }
         })
         .collect()
 }
 
 /// Per-panel UV maps keyed by welded vertex index.
+/// Per-panel global-index -> panel-space fraction maps:
+/// the same indexing as `panel_uv_maps`, but the values
+/// are the raw [0, 1]^2 fractions state declarations are
+/// written in, not the atlas mapping.
+pub fn panel_frac_maps(
+    panel_uvs: &[PanelUv],
+    panel_geoms: &[PanelGeometry],
+) -> Vec<std::collections::HashMap<usize, [f32; 2]>> {
+    panel_uvs
+        .iter()
+        .zip(panel_geoms.iter())
+        .map(|(pu, geom)| {
+            let mut map = std::collections::HashMap::new();
+            let flat: Vec<usize> = geom.rings.iter().flatten().copied().collect();
+            for (k, &gi) in flat.iter().enumerate() {
+                map.insert(gi, pu.frac[k]);
+            }
+            map
+        })
+        .collect()
+}
+
 fn panel_uv_maps(
     panel_uvs: &[PanelUv],
     panel_geoms: &[PanelGeometry],
@@ -2582,6 +2872,9 @@ struct PrimArrays {
     joints: Vec<[u16; 4]>,
     weights: Vec<[f32; 4]>,
     indices: Vec<u32>,
+    /// Per-channel morph deltas compacted to this
+    /// primitive's vertex order (S2); empty when stateless.
+    morphs: Vec<Vec<[f32; 3]>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2593,6 +2886,7 @@ fn compact_prim(
     weights: &[[f32; 4]],
     uv_of: Option<&dyn Fn(usize) -> [f32; 2]>,
     tangent_of: Option<&dyn Fn(usize) -> [f32; 4]>,
+    morph_fields: Option<&[Vec<[f32; 3]>]>,
 ) -> PrimArrays {
     let mut order: Vec<usize> = triangles.iter().map(|&t| t as usize).collect();
     order.sort_unstable();
@@ -2610,6 +2904,14 @@ fn compact_prim(
         joints: order.iter().map(|&o| joints[o]).collect(),
         weights: order.iter().map(|&o| weights[o]).collect(),
         indices: triangles.iter().map(|&t| remap[&(t as usize)]).collect(),
+        morphs: morph_fields
+            .map(|fields| {
+                fields
+                    .iter()
+                    .map(|ch| order.iter().map(|&o| ch[o]).collect())
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -2629,6 +2931,7 @@ fn census_glb(
     form: OutputForm,
     panel_count: usize,
     expect_uv: bool,
+    expected_morphs: &[String],
 ) -> GwbResult<CensusOut> {
     let doc = GlbDocument::parse(bytes)
         .map_err(|e| GwbError::new("GWB-CENSUS", format!("output GLB parse: {e}")))?;
@@ -2665,17 +2968,67 @@ fn census_glb(
             prims.extend(ps.iter().cloned());
         }
     }
+    // Morph targets: stateless builds (and anatomy-less
+    // state builds) carry none — the S1-era refusal stands
+    // verbatim. A state build carries exactly the declared
+    // channels, named identically on every mesh, one target
+    // per channel on every primitive (garment state-effects
+    // S2; DESIGN section 2: the targetNames ARE the channel
+    // names).
     let mut morphs = 0usize;
     for prim in &prims {
         if let Some(t) = prim.get("targets").and_then(Value::as_array) {
             morphs += t.len();
         }
     }
-    if morphs != 0 {
-        return Err(GwbError::new(
-            "GWB-CENSUS",
-            format!("output carries {morphs} morph targets; v1 garments carry none"),
-        ));
+    if expected_morphs.is_empty() {
+        if morphs != 0 {
+            return Err(GwbError::new(
+                "GWB-CENSUS",
+                format!("output carries {morphs} morph targets; v1 garments carry none"),
+            ));
+        }
+    } else {
+        let expected: Vec<Value> = expected_morphs
+            .iter()
+            .map(|n| Value::String(n.clone()))
+            .collect();
+        for mesh in &meshes {
+            let names = mesh
+                .get("extras")
+                .and_then(|e| e.get("targetNames"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if names != expected {
+                return Err(GwbError::new(
+                    "GWB-CENSUS",
+                    format!(
+                        "mesh targetNames {names:?} differ from the declared state \
+                         channels {expected:?}"
+                    ),
+                ));
+            }
+            if let Some(ps) = mesh.get("primitives").and_then(Value::as_array) {
+                for prim in ps {
+                    let n = prim
+                        .get("targets")
+                        .and_then(Value::as_array)
+                        .map(|t| t.len())
+                        .unwrap_or(0);
+                    if n != expected_morphs.len() {
+                        return Err(GwbError::new(
+                            "GWB-CENSUS",
+                            format!(
+                                "primitive carries {n} morph targets against {} declared \
+                                 state channels",
+                                expected_morphs.len()
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
     }
     let skins = doc
         .json
@@ -2811,11 +3164,19 @@ fn sink_prim(sink: &mut BinSink, prim: &PrimArrays, material: usize) -> Value {
     }
     attrs.insert("JOINTS_0".into(), json!(acc_joints));
     attrs.insert("WEIGHTS_0".into(), json!(acc_weights));
-    json!({
+    let mut prim_json = json!({
         "attributes": Value::Object(attrs),
         "indices": acc_idx,
         "material": material,
-    })
+    });
+    if !prim.morphs.is_empty() {
+        prim_json["targets"] = json!(prim
+            .morphs
+            .iter()
+            .map(|d| json!({"POSITION": sink.accessor_vec3(d)}))
+            .collect::<Vec<_>>());
+    }
+    prim_json
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2839,6 +3200,7 @@ fn assemble_glb(
     body_doc: &BodyDoc,
     constants: &Constants,
     report_freeze: Option<&str>,
+    morphs: Option<&[(String, Vec<[f32; 3]>)]>,
 ) -> GwbResult<Vec<u8>> {
     // ---- Material resolution (AUTHORING-SPEC §4 change
     // 5): with a materials document, a style exports its
@@ -2886,6 +3248,14 @@ fn assemble_glb(
 
     // ---- Binary sink: meshes + garment nodes ----
     let mut sink = BinSink::new();
+    // State morphs (S2): per-channel global-vertex deltas
+    // plus the targetNames every mesh declares. Empty for
+    // stateless builds — the extras stay `[]`, byte-identical.
+    let target_names: Vec<Value> = morphs
+        .map(|ms| ms.iter().map(|(n, _)| json!(n)).collect())
+        .unwrap_or_default();
+    let morph_globals: Option<Vec<Vec<[f32; 3]>>> =
+        morphs.map(|ms| ms.iter().map(|(_, d)| d.clone()).collect());
     let mut meshes_json: Vec<Value> = Vec::new();
     let mut node_names: Vec<String> = Vec::new();
     match form {
@@ -2899,6 +3269,11 @@ fn assemble_glb(
                 let acc_tan = tangents.map(|t| sink.accessor_vec4_f32(t));
                 let acc_joints = sink.accessor_vec4_u16(joints);
                 let acc_weights = sink.accessor_vec4_f32(weights);
+                let morph_accs: Vec<usize> = morphs
+                    .map(|ms| {
+                        ms.iter().map(|(_, d)| sink.accessor_vec3(d)).collect()
+                    })
+                    .unwrap_or_default();
                 for (mi, _) in materials.iter().enumerate() {
                     let mut idx: Vec<u32> = Vec::new();
                     for (pi, panel) in draft.panels.iter().enumerate() {
@@ -2918,11 +3293,18 @@ fn assemble_glb(
                     }
                     attrs.insert("JOINTS_0".into(), json!(acc_joints));
                     attrs.insert("WEIGHTS_0".into(), json!(acc_weights));
-                    primitives.push(json!({
+                    let mut prim = json!({
                         "attributes": Value::Object(attrs),
                         "indices": acc_idx,
                         "material": mi,
-                    }));
+                    });
+                    if !morph_accs.is_empty() {
+                        prim["targets"] = json!(morph_accs
+                            .iter()
+                            .map(|a| json!({"POSITION": a}))
+                            .collect::<Vec<_>>());
+                    }
+                    primitives.push(prim);
                 }
             } else {
                 // State variants are not sewn in: compact
@@ -2948,7 +3330,14 @@ fn assemble_glb(
                             None
                         };
                     let prim = compact_prim(
-                        &idx, verts, normals, joints, weights, uv_of, tangent_of,
+                        &idx,
+                        verts,
+                        normals,
+                        joints,
+                        weights,
+                        uv_of,
+                        tangent_of,
+                        morph_globals.as_deref(),
                     );
                     primitives.push(sink_prim(&mut sink, &prim, mi));
                 }
@@ -2956,7 +3345,7 @@ fn assemble_glb(
             meshes_json.push(json!({
                 "name": format!("{}-garment", resolved.template_id),
                 "primitives": primitives,
-                "extras": {"targetNames": []},
+                "extras": {"targetNames": target_names},
             }));
             node_names.push(format!("{}-garment", resolved.template_id));
         }
@@ -2996,12 +3385,13 @@ fn assemble_glb(
                     weights,
                     uv_of,
                     tangent_of,
+                    morph_globals.as_deref(),
                 );
                 let prim_json = sink_prim(&mut sink, &prim, mi);
                 meshes_json.push(json!({
                     "name": piece_name(panel),
                     "primitives": [prim_json],
-                    "extras": {"targetNames": []},
+                    "extras": {"targetNames": target_names},
                 }));
                 node_names.push(piece_name(panel));
             }

@@ -68,6 +68,7 @@ pub mod error;
 pub mod inputs;
 pub mod instance;
 pub mod mesh;
+pub mod state;
 pub mod template;
 
 pub use error::{GwbError, GwbResult};
