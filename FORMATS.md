@@ -252,6 +252,87 @@ the CLI surface is `garment-build instance --doc <file>
 with no base flag the relational stage reports NOT RUN,
 never silently passed.
 
+### State builds, `Grm_` morphs, and the G4-S census (state-effects S2, 2026-12-03)
+
+S2 makes the S1 declarations executable. A **state build**
+(`garment-build build --template <t> --instance <i>
+[--instance-freeze <hex>] --state <name> [--channels
+Grm_X=0.5,...]`) consumes a `garment-template/2` and a
+`garment-instance/1` whose base law enrols that template:
+the instance's rest state must be among the build states,
+every channel amount names a displacement the template
+declares (`GTM-STATE-CHANNEL` otherwise, and amounts
+outside [0, 1] refuse `GTM-BOUND`), and the instance body
+must be the build body. The build generates, per declared
+channel, the unit displacement field by the
+**surface-slide solve** — the panel-space direction
+mapped through each triangle's UV Jacobian, integrated
+in steps along the panel surface with re-projection to
+the vertex's rest signed clearance, falloff-weighted,
+and bounded by the declaration: no realised delta
+exceeds `weight x max_slide_m`. Free-form vertex pushes
+do not exist in this machinery (DESIGN.md SS2; the solve
+honours the posed-envelope corollary: fields generate on
+the built panel vertex set, never a re-draft).
+
+Emission law: when every amount is 0 (in particular the
+rest state), the build emits **no morph targets and no
+state report section** — the artefact is byte-identical
+to the stateless build of the same garment. When any
+amount is nonzero, every mesh of the artefact carries
+one morph target per declared channel, in declaration
+order, named in `extras.targetNames`; the deltas are the
+unit field scaled by the amount, so a build at amount
+*a* is exactly *a* times the unit field (the
+displacement is linear in the channel value by
+construction). The fit report gains a `state` section
+tracing each emitted channel to its declaration (panel,
+region, direction, slide bound, moving-vertex count).
+
+The **G4-S census** judges a built artefact per (panel,
+body shell, state) against the instance's frozen state
+tables, on the densified surface census (4 samples per
+triangle, the L-221 point-to-triangle semantics):
+declared `clear` populations must read zero negatives
+(`GWB-CHECK-DENSIFIED`); declared `contact` populations
+must read nonzero negatives inside the declared depth
+envelope — too shallow or absent refuses
+`GWB-CHECK-STATE-ABSENT`, too deep refuses
+`GWB-CHECK-STATE-ENVELOPE`; a declared `void` (an
+interior population that must stay empty of surface)
+refuses `GWB-CHECK-STATE-VOID` when the surface enters
+it. Undeclared populations default to `clear`. The
+census runs inside every state build and standalone as
+`garment-build check --instance <i> --base <t> --state
+<name> [--channels ...]`, which restates the build's
+amounts: the artefact's channel set must equal the set
+the amounts imply (`GWB-CHECK-STATE-CHANNELS`), and
+every channel the artefact carries must be declared
+(`GTM-STATE-CHANNEL`). G4-S runs on the pieces form;
+the sewn form refuses by name (`GWB-CHECK-STATE-FORM`)
+because panel attribution is per-mesh. G4-S does not
+replace bar G4: an artefact whose worn fit fails G4
+still fails `check` overall — G4-S is the state-aware
+reading of the same census, and a declared contact is
+how a real population is carried honestly instead of
+loosening G4.
+
+`garment-build state-fit --glb <base pieces> --target-glb
+<posed pieces> --template <t> --channel <Grm_> --body-glb
+<b> --report <base fit report>` fits a hand-posed target
+back to a candidate declaration: a two-parameter search
+(direction, slide bound) over the builder's own field
+family, judged by relative residual against the 0.35
+bar. A pose the slide family cannot express — the
+loose-bake case — refuses `GWB-STATE-FIT` and emits no
+declaration; a fitting candidate is printed as a
+candidate only (adopting it into a template is a
+separate, governed act). Panel UVs in built artefacts
+are atlas-mapped; the fit report's `panels[].uv_rect`
+is the un-mapping back to panel parameter space, and
+the state machinery always works in the un-mapped
+fractions.
+
 ### `expression-adaptation/1` (expression family)
 
 A per-girl Fac_ panel subset:
