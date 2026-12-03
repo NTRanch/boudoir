@@ -1,0 +1,87 @@
+{
+  "base_template": {
+    "format": "garment-template/2",
+    "id": "bikini-brief",
+    "sha256": "4eaea8f7ebc6c2052a7faa8913903eeeedb22587c5455e890479d25040453589"
+  },
+  "body": {
+    "id": "seed-body-generic",
+    "sha256": "9f43d34a4d0e383cae656c8786794588f8e25caf96d36d81b1a4ca2d0deb6a54"
+  },
+  "format": "garment-instance/1",
+  "id": "bikini-brief-instance",
+  "provenance": {
+    "date": "2026-12-03",
+    "record": "workspace/garment-state-effects-20261203/S2-RECORD.md",
+    "source_workflow": "garment state-effects programme S1 fixture authoring (boudoir garment-build)"
+  },
+  "rest_state": {
+    "channels": {
+      "Grm_FrontPanel_AsideR": 0.0
+    },
+    "state": "worn"
+  },
+  "states": [
+    {
+      "state": "worn",
+      "table": [
+        {
+          "panel": "front_panel",
+          "shell": "Torso",
+          "expect": "contact",
+          "depth_m": [
+            -0.03,
+            -0.024
+          ],
+          "negatives": "nonzero"
+        },
+        {
+          "panel": "back_panel",
+          "shell": "Torso",
+          "expect": "contact",
+          "depth_m": [
+            -0.03,
+            -0.024
+          ],
+          "negatives": "nonzero"
+        }
+      ]
+    },
+    {
+      "state": "displaced",
+      "table": [
+        {
+          "panel": "front_panel",
+          "shell": "Torso",
+          "expect": "contact",
+          "depth_m": [
+            -0.046,
+            -0.038
+          ],
+          "negatives": "nonzero"
+        },
+        {
+          "panel": "back_panel",
+          "shell": "Torso",
+          "expect": "contact",
+          "depth_m": [
+            -0.03,
+            -0.024
+          ],
+          "negatives": "nonzero"
+        },
+        {
+          "panel": "front_panel",
+          "shell": "Leg_R",
+          "expect": "contact",
+          "depth_m": [
+            -0.004,
+            -0.0005
+          ],
+          "negatives": "nonzero"
+        }
+      ]
+    }
+  ],
+  "version": 2
+}
