@@ -749,6 +749,20 @@ impl StateAnatomy {
     pub fn displacement(&self, channel: &str) -> Option<&DisplacementDecl> {
         self.displacements.iter().find(|d| d.channel == channel)
     }
+
+    /// The wet block's cling channel name, when the wet
+    /// block names one (S4).
+    pub fn cling_channel_name(&self) -> Option<&str> {
+        self.wet
+            .as_ref()
+            .and_then(|w| w.cling_channel.as_deref())
+    }
+
+    /// Whether a channel name is the wet block's cling
+    /// channel (S4).
+    pub fn is_cling_channel(&self, channel: &str) -> bool {
+        self.cling_channel_name() == Some(channel)
+    }
 }
 
 fn valid_channel_name(name: &str, ctx: &str) -> GarmentResult<()> {
@@ -1660,6 +1674,15 @@ impl Template {
         match self {
             Template::Garment(g) => g.token,
             Template::Hair(_) => "hair-template/1",
+        }
+    }
+
+    /// The garment template's material (slot, style)
+    /// pairs (empty for hair templates).
+    pub fn material_pairs(&self) -> Vec<(String, String)> {
+        match self {
+            Template::Garment(g) => g.materials.clone(),
+            Template::Hair(_) => Vec::new(),
         }
     }
 

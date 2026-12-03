@@ -71,5 +71,6 @@ pub mod mesh;
 pub mod offbuild;
 pub mod state;
 pub mod template;
+pub mod wet;
 
 pub use error::{GwbError, GwbResult};

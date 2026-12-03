@@ -86,6 +86,102 @@ the CLI surface is `garment-build template2 --doc <file>
 [--freeze <hex>]`, which prints the anatomy and checks
 the reader freeze against the loaded freeze (twin-freeze).
 
+## Clothing wet consumer — the material-layer channel (state-effects S4, 2026-12-03)
+
+The `wet` block declared above is consumed from S4 by the
+builder, the checker, and the motion-clip garment group.
+The channel is the estate's one material-layer channel:
+its target is a material factor set, not geometry. The
+reserved channel name is `Wet`.
+
+**Amount law.** A state build/check may name `Wet` with
+an amount in [0, 1] only where the template declares a
+wet block; naming it against a template without one
+refuses `GTM-STATE-WET`. The wet block's cling channel is
+a morph channel whose value is a closure fraction in
+[0, cling_max] (`GTM-BOUND` outside). The binding law:
+the cling morph's effective value is the cling channel's
+own amount when named, else `Wet × cling_max` — the wet
+scalar drives cling unless the instance names the cling
+channel explicitly. Build and check share this
+derivation, so the artefact a build emits and the
+artefact a check reconstructs are the same function of
+the same amounts.
+
+**Cling.** The cling morph is the full-closure field:
+every built vertex's offset to its closest point on the
+body surface, generated over the whole built vertex set
+(welded seam vertices move once). At value v a vertex at
+signed clearance c sits at (1 − v)·c; no vertex crosses
+the surface at any value in [0, 1]. Its census is G4-S
+unchanged: a wet state's table is authored from the wet
+build's measured census, and a cling configuration whose
+clearances do not shrink fails the dry table
+`GWB-CHECK-STATE-ABSENT`.
+
+**Factor law.** Per material style, the response resolves
+against the artefact's own dry factors (albedo factor —
+[1, 1, 1, 1] unless the artefact carries one — roughness
+and metallic from the built material):
+
+- albedo(w) = dry_albedo × (1 + (darken − 1)·w) per
+  colour channel, alpha unchanged;
+- roughness(w) = dry + (wet_end − dry)·w, with
+  wet_end = clamp01(dry − (roughness_hi − roughness_lo))
+  — the declared span anchored at each slot's own dry
+  roughness;
+- metallic(w) = dry metallic;
+- transmission(w) = translucency·w.
+
+Endpoint law: at w = 0 every factor equals the dry
+factor exactly; a build naming `Wet` at 0 (or not at all)
+is the dry build byte for byte, stamp included.
+
+**Artefact stamp.** A build with Wet > 0 stamps the
+resolved response into the GLB at
+`extras.garment-build.wet`: `{channel, amount, slots[]}`
+with per-style `{style, slots, dry_albedo, dry_roughness,
+dry_metallic, wet_roughness, darken, translucency}`. The
+fit report's state section carries the same response
+plus the factor set evaluated at the build's amount. The
+stamp is census-invariant (the output census does not
+read extras).
+
+**Check census.** `garment-build check` with an instance
+runs the wet factor census on a stamped artefact: the
+declaration census (the stamp's response must be the
+template's wet block resolved by the law —
+`GWB-CHECK-WET-RANGE`, and no slot/style the template or
+the artefact does not declare — `GWB-CHECK-WET-DECL`)
+and the factor census against the artefact's own
+materials (wet = 0 must reproduce the dry factors
+exactly — `GWB-CHECK-WET-DRY`; wet = 1 must equal the
+response end — `GWB-CHECK-WET-RANGE`). The census prints
+the evaluated factor table at wet ∈ {0, 0.5, 1}. A check
+request naming `Wet` against an artefact with no stamp
+refuses `GWB-CHECK-WET-DECL`.
+
+**Test vector** (the contract surface other consumers
+gate against — the swim-brief fixture): dry factors
+albedo [1, 1, 1, 1], roughness 1.0, metallic 0.0;
+declaration darken 0.62, roughness [hi 1.0, lo 0.3],
+translucency 0.2. Evaluated: w = 0 → albedo
+[1, 1, 1, 1], roughness 1.0, transmission 0; w = 0.5 →
+albedo [0.81, 0.81, 0.81, 1], roughness 0.65,
+transmission 0.1; w = 1 → albedo [0.62, 0.62, 0.62, 1],
+roughness 0.3, transmission 0.2.
+
+**The shared contract (the GB3 join).** This channel is
+designed once for two consumers. GB3's sweat sub-gap
+(rig-lessons L-228) consumes the same mechanics — one
+bounded scalar, a per-slot response resolved against
+the artefact's dry factors, endpoint identity at 0,
+artefact-verified declarations, the test-vector gate
+above — with its own response vocabulary in its own
+format (a sheen/specular response on skin slots; sweat
+does not darken albedo the way water darkens fabric).
+The mechanics are shared; the vocabulary is per-surface.
+
 ## Clothing-build family — `garment-draft/1`, `garment-anchors/1`, `garment-fit-report/1`, `draft-constants/1`
 
 The G-W1 clothing foundry's document formats (design of record:

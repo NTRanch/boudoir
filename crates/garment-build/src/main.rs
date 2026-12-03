@@ -330,6 +330,20 @@ fn cmd_build(opts: &HashMap<String, String>) -> GwbResult<()> {
                 for row in &outcome.census_rows {
                     println!("state census: {row}");
                 }
+                if let Some(wet) = &outcome.wet {
+                    println!(
+                        "state wet: {}={} ({} styles resolved)",
+                        garment_build::wet::WET_CHANNEL,
+                        wet.amount,
+                        wet.slots.len()
+                    );
+                    for (style, factors) in &wet.factors {
+                        println!(
+                            "state wet factors: {style} {}",
+                            garment_build::wet::factors_json(factors)
+                        );
+                    }
+                }
             }
             Ok(())
         }
@@ -976,11 +990,13 @@ fn load_state_request(
             ),
         ));
     }
+    let wet_slots = template.material_pairs();
     Ok(Some(garment_build::state::StateRequest {
         state_name,
         table,
         amounts,
         anatomy,
+        wet_slots,
     }))
 }
 
@@ -999,7 +1015,7 @@ fn run_check_state(
         println!("check: bar G4-S NOT RUN -- no --body-glb given");
         return Ok(Vec::new());
     };
-    let (_template, _doc, state_name, table, amounts, anatomy) =
+    let (template, _doc, state_name, table, amounts, anatomy) =
         load_state_context(opts, "base")?;
     let body_bytes = read_file(body_path)?;
     let body_meshes: Option<Vec<String>> = opts
@@ -1038,21 +1054,23 @@ fn run_check_state(
         }
     }
     for ch in &present {
-        if anatomy.displacement(ch).is_none() {
+        if anatomy.displacement(ch).is_none() && !anatomy.is_cling_channel(ch) {
             return Err(GwbError::new(
                 "GTM-STATE-CHANNEL",
                 format!(
                     "the artefact carries morph channel `{ch}`, which the template's \
-                     displacement anatomy does not declare"
+                     state anatomy does not declare"
                 ),
             ));
         }
     }
+    let morph_amounts =
+        garment_build::state::effective_morph_amounts(&anatomy, &amounts);
     let expected: std::collections::BTreeSet<String> = anatomy
-        .displacements
-        .iter()
-        .filter(|d| amounts.get(&d.channel).copied().unwrap_or(0.0) != 0.0)
-        .map(|d| d.channel.clone())
+        .channels()
+        .into_iter()
+        .filter(|ch| morph_amounts.get(*ch).copied().unwrap_or(0.0) != 0.0)
+        .map(|ch| ch.to_string())
         .collect();
     if present != expected {
         return Err(GwbError::new(
@@ -1063,6 +1081,127 @@ fn run_check_state(
                  restate the build's channel amounts with --channels"
             ),
         ));
+    }
+    // The wet factor census (S4): when the artefact
+    // carries a wet stamp, its resolved response is
+    // judged against the template's wet block (the
+    // declaration census) and against the artefact's own
+    // materials (the factor census: wet = 0 reproduces
+    // the dry factors exactly, wet = 1 hits the declared
+    // response end). A check request naming the Wet
+    // channel against an artefact with no stamp refuses
+    // by name — the channel was asked for and is absent.
+    let mut wet_failures: Vec<String> = Vec::new();
+    let wet_stamp = glb
+        .json
+        .pointer("/extras/garment-build/wet")
+        .cloned();
+    match &wet_stamp {
+        Some(stamp) => {
+            let (stamp_amount, responses) =
+                garment_build::wet::parse_stamp(stamp).map_err(GwbError::field)?;
+            if let Some(&asked) = amounts.get(garment_build::wet::WET_CHANNEL) {
+                if asked != stamp_amount {
+                    wet_failures.push(format!(
+                        "GWB-CHECK-WET-DECL: the artefact's wet stamp records amount \
+                         {stamp_amount} but the check request names Wet={asked} — \
+                         restate the build's channel amounts with --channels"
+                    ));
+                }
+            }
+            let Some(decl) = &anatomy.wet else {
+                return Err(GwbError::new(
+                    "GWB-CHECK-WET-DECL",
+                    "the artefact carries a wet stamp but the template declares \
+                     no wet block"
+                        .to_string(),
+                ));
+            };
+            let template_slots: std::collections::BTreeSet<String> =
+                template.material_pairs().into_iter().map(|(slot, _)| slot).collect();
+            for response in &responses {
+                for slot in &response.slots {
+                    if !template_slots.contains(slot) {
+                        wet_failures.push(format!(
+                            "GWB-CHECK-WET-DECL: the wet stamp names slot `{slot}` \
+                             (style `{}`), which the template does not declare",
+                            response.style
+                        ));
+                    }
+                }
+            }
+            for (code, detail) in garment_build::wet::judge_declaration(decl, &responses) {
+                wet_failures.push(format!("{code}: {detail}"));
+            }
+            let artefact_dry: Vec<(String, garment_build::wet::DryFactors)> = glb
+                .json
+                .get("materials")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|material| {
+                    let name = material.get("name")?.as_str()?.to_string();
+                    let pbr = material.get("pbrMetallicRoughness");
+                    let albedo = pbr
+                        .and_then(|p| p.get("baseColorFactor"))
+                        .and_then(Value::as_array)
+                        .map(|components| {
+                            let mut out = [1.0; 4];
+                            for (i, component) in components.iter().enumerate().take(4) {
+                                out[i] = component.as_f64().unwrap_or(1.0);
+                            }
+                            out
+                        })
+                        .unwrap_or([1.0, 1.0, 1.0, 1.0]);
+                    let factor = |key: &str, default: f64| {
+                        pbr.and_then(|p| p.get(key))
+                            .and_then(Value::as_f64)
+                            .unwrap_or(default)
+                    };
+                    Some((
+                        name,
+                        garment_build::wet::DryFactors {
+                            albedo,
+                            roughness: factor("roughnessFactor", 1.0),
+                            metallic: factor("metallicFactor", 0.0),
+                        },
+                    ))
+                })
+                .collect();
+            for (code, detail) in garment_build::wet::judge_factors(&responses, &artefact_dry)
+            {
+                wet_failures.push(format!("{code}: {detail}"));
+            }
+            for response in &responses {
+                for w in [0.0, 0.5, 1.0] {
+                    let factors = garment_build::wet::evaluate_factors(response, w);
+                    println!(
+                        "check: WET style={} wet={w} factors={}",
+                        response.style,
+                        garment_build::wet::factors_json(&factors)
+                    );
+                }
+            }
+            if wet_failures.is_empty() {
+                println!("check: bar WET PASS (wet factor census)");
+            }
+        }
+        None => {
+            if amounts
+                .get(garment_build::wet::WET_CHANNEL)
+                .copied()
+                .unwrap_or(0.0)
+                > 0.0
+            {
+                return Err(GwbError::new(
+                    "GWB-CHECK-WET-DECL",
+                    "the check request names the Wet channel but the artefact \
+                     carries no wet stamp"
+                        .to_string(),
+                ));
+            }
+        }
     }
     // Displaced triangles per panel, from the artefact
     // itself: base positions + morph target deltas.
@@ -1137,14 +1276,14 @@ fn run_check_state(
     }
     if verdict.failures.is_empty() {
         println!("check: bar G4-S PASS (state `{state_name}`)");
-        Ok(Vec::new())
-    } else {
-        Ok(verdict
-            .failures
-            .iter()
-            .map(|(code, detail)| format!("{code}: {detail}"))
-            .collect())
     }
+    let mut failures: Vec<String> = verdict
+        .failures
+        .iter()
+        .map(|(code, detail)| format!("{code}: {detail}"))
+        .collect();
+    failures.extend(wet_failures);
+    Ok(failures)
 }
 
 /// Garment state-effects S3: emit an `off` build (DESIGN

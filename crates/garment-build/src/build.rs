@@ -689,8 +689,22 @@ pub fn build(
             }
             unit_fields.push((decl.channel.clone(), global));
         }
+        // The cling field (S4): one full-closure field over
+        // the whole built vertex set, generated when the
+        // anatomy declares a cling channel.
+        if req.anatomy.cling_channel_name().is_some() {
+            let name = req
+                .anatomy
+                .cling_channel_name()
+                .expect("checked")
+                .to_string();
+            let field = crate::state::generate_cling_field(body, &verts);
+            unit_fields.push((name, field));
+        }
+        let morph_amounts =
+            crate::state::effective_morph_amounts(&req.anatomy, &req.amounts);
         let displaced =
-            crate::state::displaced_positions(&verts, &unit_fields, &req.amounts);
+            crate::state::displaced_positions(&verts, &unit_fields, &morph_amounts);
         let panel_tris: Vec<(String, Vec<[[f32; 3]; 3]>)> = draft
             .panels
             .iter()
@@ -715,13 +729,14 @@ pub fn build(
         if let Some(&(code, ref detail)) = verdict.failures.first() {
             return Err(GwbError::new(code, detail.clone()));
         }
-        let any_nonzero = req.amounts.values().any(|a| *a != 0.0);
+        let any_nonzero = req.amounts.values().any(|a| *a != 0.0)
+            || morph_amounts.values().any(|a| *a != 0.0);
         let mut emitted: Vec<String> = Vec::new();
         if any_nonzero {
             let scaled: Vec<(String, Vec<[f32; 3]>)> = unit_fields
                 .iter()
                 .map(|(channel, field)| {
-                    let amount = req.amounts.get(channel).copied().unwrap_or(0.0);
+                    let amount = morph_amounts.get(channel).copied().unwrap_or(0.0);
                     emitted.push(channel.clone());
                     (
                         channel.clone(),
@@ -740,16 +755,59 @@ pub fn build(
                 .collect();
             state_morphs = Some(scaled);
         }
+        // The wet arm (S4): resolve the response against
+        // the build's own dry factors, self-gate it with
+        // the factor census, and evaluate the factor set
+        // at the build's wet amount. Present only when
+        // the Wet channel was named with a nonzero amount;
+        // a Wet amount of 0 leaves the build stateless in
+        // its materials exactly as in its geometry.
+        let wet_outcome = match req.amounts.get(crate::wet::WET_CHANNEL) {
+            Some(&w) if w > 0.0 => {
+                let decl = req
+                    .anatomy
+                    .wet
+                    .as_ref()
+                    .expect("validate_amounts admitted Wet only with a wet block");
+                let dry = dry_material_factors(&materials, options.materials.as_ref());
+                let responses = crate::wet::resolve_response(decl, &req.wet_slots, &dry);
+                crate::wet::judge_resolution(decl, &responses, &dry)?;
+                let factors = responses
+                    .iter()
+                    .map(|r| (r.style.clone(), crate::wet::evaluate_factors(r, w)))
+                    .collect();
+                let cling_value = req
+                    .anatomy
+                    .cling_channel_name()
+                    .and_then(|name| morph_amounts.get(name).copied());
+                Some(crate::state::WetBuildOutcome {
+                    amount: w,
+                    slots: responses,
+                    factors,
+                    cling_value,
+                })
+            }
+            _ => None,
+        };
         state_outcome = Some(crate::state::StateBuildOutcome {
             state_name: req.state_name.clone(),
             emitted_channels: emitted,
             census_rows: verdict.rows,
+            wet: wet_outcome,
         });
     }
     let expected_morph_names: Vec<String> = state_morphs
         .as_ref()
         .map(|ms| ms.iter().map(|(n, _)| n.clone()).collect())
         .unwrap_or_default();
+    // The wet stamp the GLB carries (S4): the resolved
+    // response, identical in both assembly passes (it does
+    // not depend on the report freeze; the census does not
+    // read extras, so the census stands).
+    let wet_stamp = state_outcome
+        .as_ref()
+        .and_then(|outcome| outcome.wet.as_ref())
+        .map(|wet| crate::wet::stamp_json(wet.amount, &wet.slots));
 
     // ---- GLB assembly ----
     let glb = assemble_glb(
@@ -773,6 +831,7 @@ pub fn build(
         constants,
         None, // report freeze filled below via placeholder pass
         state_morphs.as_deref(),
+        wet_stamp.as_ref(),
     )?;
 
     // ---- CENSUS of the assembled GLB ----
@@ -809,11 +868,12 @@ pub fn build(
         panel_tangents.is_some(),
     );
     if let (Some(req), Some(outcome)) = (&options.state, &state_outcome) {
-        if !outcome.emitted_channels.is_empty() {
+        if !outcome.emitted_channels.is_empty() || outcome.wet.is_some() {
             report["state"] = crate::state::report_section(
                 req,
                 &outcome.emitted_channels,
                 &outcome.census_rows,
+                outcome.wet.as_ref(),
             );
         }
     }
@@ -843,6 +903,7 @@ pub fn build(
         constants,
         Some(&report_freeze),
         state_morphs.as_deref(),
+        wet_stamp.as_ref(),
     )?;
     let census2 = census_glb(
         &glb,
@@ -3179,6 +3240,37 @@ fn sink_prim(sink: &mut BinSink, prim: &PrimArrays, material: usize) -> Value {
     prim_json
 }
 
+/// The dry material factors of every distinct style, in
+/// the assembler's own terms (S4): albedo factor
+/// [1, 1, 1, 1] (the assembler never writes a base colour
+/// factor), metallic / roughness from the materials
+/// document's style entry, defaulting to 0.0 / 1.0 —
+/// exactly the factors assemble_glb writes. The wet
+/// response resolves against these; the check surface
+/// re-reads them from the artefact itself.
+fn dry_material_factors(
+    materials: &[String],
+    materials_doc: Option<&crate::inputs::MaterialsDoc>,
+) -> Vec<(String, crate::wet::DryFactors)> {
+    materials
+        .iter()
+        .map(|style| {
+            let (metallic, roughness) = materials_doc
+                .and_then(|doc| doc.style(style))
+                .map(|ms| (ms.metallic, ms.roughness))
+                .unwrap_or((0.0, 1.0));
+            (
+                style.clone(),
+                crate::wet::DryFactors {
+                    albedo: [1.0, 1.0, 1.0, 1.0],
+                    roughness,
+                    metallic,
+                },
+            )
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn assemble_glb(
     body: &BodySurface,
@@ -3201,6 +3293,7 @@ fn assemble_glb(
     constants: &Constants,
     report_freeze: Option<&str>,
     morphs: Option<&[(String, Vec<[f32; 3]>)]>,
+    wet_stamp: Option<&Value>,
 ) -> GwbResult<Vec<u8>> {
     // ---- Material resolution (AUTHORING-SPEC §4 change
     // 5): with a materials document, a style exports its
@@ -3471,6 +3564,9 @@ fn assemble_glb(
     }
     if let Some(rf) = report_freeze {
         extras.insert("fit_report_freeze".into(), json!(rf));
+    }
+    if let Some(stamp) = wet_stamp {
+        extras.insert("wet".into(), stamp.clone());
     }
     let mut doc = json!({
         "asset": {"version": "2.0", "generator": "torogao-garment-build/0.1.0"},

@@ -56,6 +56,21 @@ pub struct StateRequest {
     pub table: StateTable,
     pub amounts: BTreeMap<String, f64>,
     pub anatomy: StateAnatomy,
+    /// The template's material (slot, style) pairs, for
+    /// resolving the wet response per slot (S4).
+    pub wet_slots: Vec<(String, String)>,
+}
+
+/// The wet arm of a state build's outcome (S4): the
+/// wet amount the build was invoked with, the resolved
+/// per-style response, the factor set evaluated at that
+/// amount, and the cling channel's effective value when
+/// the wet scalar drove it (wet x cling_max).
+pub struct WetBuildOutcome {
+    pub amount: f64,
+    pub slots: Vec<crate::wet::WetSlotResponse>,
+    pub factors: Vec<(String, crate::wet::WetFactors)>,
+    pub cling_value: Option<f64>,
 }
 
 /// The outcome of a state build, for the CLI surface: which
@@ -66,6 +81,9 @@ pub struct StateBuildOutcome {
     pub state_name: String,
     pub emitted_channels: Vec<String>,
     pub census_rows: Vec<Value>,
+    /// The wet outcome, present when the build named the
+    /// Wet channel with a nonzero amount (S4).
+    pub wet: Option<WetBuildOutcome>,
 }
 
 /// The `smooth` falloff weight of one panel-space point
@@ -290,6 +308,74 @@ pub fn generate_field(
             d = [d[0] * s, d[1] * s, d[2] * s];
         }
         out[i] = [d[0] as f32, d[1] as f32, d[2] as f32];
+    }
+    out
+}
+
+/// The cling unit field (S4, DESIGN §3.2 term 2): the
+/// full-closure field — every vertex's offset to its
+/// closest point on the body surface. The cling
+/// channel's VALUE is the closure fraction (its declared
+/// bounds are [0, cling_max] in the anatomy's channel
+/// list), so the emitted morph is this field and the
+/// channel value scales it, exactly as a displacement's
+/// unit field is scaled by its amount: at value v a
+/// vertex at signed clearance c sits at (1 - v) * c —
+/// outside vertices move in, penetrating vertices move
+/// out toward the surface, and no vertex crosses the
+/// surface at any value in [0, 1]. One field over the
+/// whole built vertex set: welded seam vertices are one
+/// vertex here and move once. Deterministic: the
+/// clearance measurement reduces candidates by
+/// (distance, triangle index).
+pub fn generate_cling_field(
+    body: &crate::body::BodySurface,
+    verts: &[[f32; 3]],
+) -> Vec<[f32; 3]> {
+    crate::build::measure_signed_clearance(verts, body)
+        .iter()
+        .zip(verts.iter())
+        .map(|(sample, v)| {
+            [
+                (sample.closest[0] - v[0] as f64) as f32,
+                (sample.closest[1] - v[1] as f64) as f32,
+                (sample.closest[2] - v[2] as f64) as f32,
+            ]
+        })
+        .collect()
+}
+
+/// The morph amounts a state request's channel amounts
+/// drive (S4): the displacement channels and the cling
+/// channel, with the Wet scalar resolved into the cling
+/// channel when the cling channel is not named itself —
+/// the binding law is that Wet drives cling at
+/// wet x cling_max unless the instance names the cling
+/// channel explicitly. The Wet scalar itself is not a
+/// morph amount: it drives material factors (crate::wet)
+/// and, through this function, the cling morph. Build
+/// and check share this derivation, so the artefact a
+/// build emits and the artefact a check reconstructs
+/// are the same function of the same amounts.
+pub fn effective_morph_amounts(
+    anatomy: &StateAnatomy,
+    amounts: &BTreeMap<String, f64>,
+) -> BTreeMap<String, f64> {
+    let mut out: BTreeMap<String, f64> = BTreeMap::new();
+    for (name, &amount) in amounts {
+        if name == crate::wet::WET_CHANNEL {
+            continue;
+        }
+        if anatomy.displacement(name).is_some() || anatomy.is_cling_channel(name) {
+            out.insert(name.clone(), amount);
+        }
+    }
+    if let (Some(wet_decl), Some(cling)) = (&anatomy.wet, anatomy.cling_channel_name()) {
+        if !out.contains_key(cling) {
+            if let Some(&w) = amounts.get(crate::wet::WET_CHANNEL) {
+                out.insert(cling.to_string(), w * wet_decl.cling_max);
+            }
+        }
     }
     out
 }
@@ -642,13 +728,56 @@ pub fn fit_declaration(
 
 /// Validate a state build's channel amounts against the
 /// template anatomy: every amount names a declared
-/// displacement channel, every amount is in [0, 1]. The
-/// refusal names are the template family's (DESIGN §2).
+/// channel — a displacement, the cling channel, or the
+/// reserved Wet channel (S4) — and sits inside its
+/// bounds. Displacement and Wet amounts are in [0, 1];
+/// the cling channel's value is a closure fraction
+/// bounded by the wet block's cling_max (its declared
+/// bounds in the anatomy's channel list). The Wet
+/// channel is lawful only where the template declares
+/// a wet block; naming it against a template without
+/// one refuses GTM-STATE-WET. The refusal names are the
+/// template family's (DESIGN §2).
 pub fn validate_amounts(
     anatomy: &StateAnatomy,
     amounts: &BTreeMap<String, f64>,
 ) -> GwbResult<()> {
     for (channel, amount) in amounts {
+        if channel == crate::wet::WET_CHANNEL {
+            if anatomy.wet.is_none() {
+                return Err(GwbError::new(
+                    "GTM-STATE-WET",
+                    format!(
+                        "channel `{channel}` is not declared: the template declares \
+                         no wet block"
+                    ),
+                ));
+            }
+            if !(0.0..=1.0).contains(amount) || !amount.is_finite() {
+                return Err(GwbError::new(
+                    "GTM-BOUND",
+                    format!("amount for channel `{channel}` is {amount}, outside [0, 1]"),
+                ));
+            }
+            continue;
+        }
+        if anatomy.is_cling_channel(channel) {
+            let hi = anatomy
+                .wet
+                .as_ref()
+                .map(|wet| wet.cling_max)
+                .unwrap_or(0.0);
+            if !(0.0..=hi).contains(amount) || !amount.is_finite() {
+                return Err(GwbError::new(
+                    "GTM-BOUND",
+                    format!(
+                        "amount for channel `{channel}` is {amount}, outside [0, {hi}] \
+                         (the wet block's cling_max)"
+                    ),
+                ));
+            }
+            continue;
+        }
         if anatomy.displacement(channel).is_none() {
             return Err(GwbError::new(
                 "GTM-STATE-CHANNEL",
@@ -669,12 +798,17 @@ pub fn validate_amounts(
 
 /// The fit report's state section: the channel → declaration
 /// trace (DESIGN §8: a build report traces every emitted
-/// morph to the declaration that generated it) and the G4-S
-/// census rows.
+/// morph to the declaration that generated it), the G4-S
+/// census rows, and — for a wet build (S4) — the resolved
+/// wet response with the factor set evaluated at the
+/// build's wet amount: the mechanical factor census
+/// surface the check command and the runtime consumer
+/// gate against.
 pub fn report_section(
     req: &StateRequest,
     emitted: &[String],
     census_rows: &[Value],
+    wet: Option<&WetBuildOutcome>,
 ) -> Value {
     let channels: Vec<Value> = req
         .anatomy
@@ -695,10 +829,35 @@ pub fn report_section(
             })
         })
         .collect();
-    json!({
+    let mut section = json!({
         "state": req.state_name,
         "channels": channels,
         "g4s_census": census_rows,
-    })
+    });
+    if let Some(wet) = wet {
+        let factors: serde_json::Map<String, Value> = wet
+            .factors
+            .iter()
+            .map(|(style, factors)| (style.clone(), crate::wet::factors_json(factors)))
+            .collect();
+        section["wet"] = json!({
+            "channel": crate::wet::WET_CHANNEL,
+            "amount": wet.amount,
+            "cling_channel": req.anatomy.cling_channel_name(),
+            "cling_value": wet.cling_value,
+            "slots": wet.slots.iter().map(|slot| json!({
+                "style": slot.style,
+                "slots": slot.slots,
+                "dry_albedo": slot.dry_albedo,
+                "dry_roughness": slot.dry_roughness,
+                "dry_metallic": slot.dry_metallic,
+                "wet_roughness": slot.wet_roughness,
+                "darken": slot.darken,
+                "translucency": slot.translucency,
+            })).collect::<Vec<_>>(),
+            "factors": factors,
+        });
+    }
+    section
 }
 

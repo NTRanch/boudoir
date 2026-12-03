@@ -1,0 +1,75 @@
+{
+  "base_template": {
+    "format": "garment-template/2",
+    "id": "swim-brief",
+    "sha256": "5aa7795ffc1e8811a919da980f9f399843039f435553cc5b418112177f8d94f2"
+  },
+  "body": {
+    "id": "seed-body-generic",
+    "sha256": "9f43d34a4d0e383cae656c8786794588f8e25caf96d36d81b1a4ca2d0deb6a54"
+  },
+  "format": "garment-instance/1",
+  "id": "swim-brief-instance",
+  "provenance": {
+    "date": "2026-12-03",
+    "record": "workspace/garment-state-effects-20261203/S4-RECORD.md",
+    "source_workflow": "garment state-effects programme S4 fixture authoring (boudoir garment-build)"
+  },
+  "rest_state": {
+    "channels": {},
+    "state": "worn"
+  },
+  "states": [
+    {
+      "state": "worn",
+      "table": [
+        {
+          "depth_m": [
+            -0.03,
+            -0.024
+          ],
+          "expect": "contact",
+          "negatives": "nonzero",
+          "panel": "front_panel",
+          "shell": "Torso"
+        },
+        {
+          "depth_m": [
+            -0.03,
+            -0.024
+          ],
+          "expect": "contact",
+          "negatives": "nonzero",
+          "panel": "back_panel",
+          "shell": "Torso"
+        }
+      ]
+    },
+    {
+      "state": "displaced",
+      "table": [
+        {
+          "depth_m": [
+            -0.0222,
+            -0.0162
+          ],
+          "expect": "contact",
+          "negatives": "nonzero",
+          "panel": "front_panel",
+          "shell": "Torso"
+        },
+        {
+          "depth_m": [
+            -0.0222,
+            -0.0162
+          ],
+          "expect": "contact",
+          "negatives": "nonzero",
+          "panel": "back_panel",
+          "shell": "Torso"
+        }
+      ]
+    }
+  ],
+  "version": 2
+}

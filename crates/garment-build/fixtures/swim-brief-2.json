@@ -1,0 +1,125 @@
+{
+  "coverage": {
+    "hip": 0.5
+  },
+  "format": "garment-template/2",
+  "id": "swim-brief",
+  "kind": "undergarment",
+  "materials": [
+    {
+      "slot": "main",
+      "style": "generic-undergarment-main"
+    },
+    {
+      "slot": "elastic",
+      "style": "generic-undergarment-elastic"
+    }
+  ],
+  "panels": [
+    {
+      "anchor_offset_m": -0.06,
+      "anchor_station": "circumference:hip",
+      "circumference": {
+        "body": "circumference:hip",
+        "offset_m": -0.015,
+        "scale": 1.0
+      },
+      "height": {
+        "const_m": 0.02
+      },
+      "material": "elastic",
+      "name": "waistband"
+    },
+    {
+      "anchor_offset_m": -0.06,
+      "anchor_station": "circumference:hip",
+      "circumference": {
+        "body": "circumference:hip",
+        "scale": 0.48
+      },
+      "height": {
+        "body": "length:torso",
+        "scale_param": "rise"
+      },
+      "material": "main",
+      "name": "front_panel"
+    },
+    {
+      "anchor_offset_m": -0.06,
+      "anchor_station": "circumference:hip",
+      "circumference": {
+        "body": "circumference:hip",
+        "scale": 0.48
+      },
+      "height": {
+        "body": "length:torso",
+        "scale_param": "rise"
+      },
+      "material": "main",
+      "name": "back_panel"
+    },
+    {
+      "anchor_offset_m": -0.08,
+      "anchor_station": "circumference:hip",
+      "height": {
+        "const_m": 0.09
+      },
+      "material": "main",
+      "name": "gusset",
+      "width": {
+        "body": "circumference:hip",
+        "scale": 0.16
+      }
+    },
+    {
+      "anchor_offset_m": -0.09,
+      "anchor_station": "circumference:hip",
+      "height": {
+        "const_m": 0.012
+      },
+      "material": "elastic",
+      "name": "leg_elastic_l",
+      "width": {
+        "body": "circumference:thigh",
+        "scale": 0.5
+      }
+    },
+    {
+      "anchor_offset_m": -0.09,
+      "anchor_station": "circumference:hip",
+      "height": {
+        "const_m": 0.012
+      },
+      "material": "elastic",
+      "name": "leg_elastic_r",
+      "width": {
+        "body": "circumference:thigh",
+        "scale": 0.5
+      }
+    }
+  ],
+  "parameters": [
+    {
+      "default": 0.42,
+      "max": 1.0,
+      "min": 0.0,
+      "name": "rise"
+    }
+  ],
+  "provenance": {
+    "class": "authored",
+    "note": "S4 wet fixture: the bikini-brief pattern re-declared in a swim material \u2014 same panels, parameters and material slots; the state anatomy is the wet block alone (no displacement channels), so the fixture proves the material-layer channel stands without displacement anatomy. A crate fixture, not a catalogue enrolment.",
+    "source": "derived from fixtures/bikini-brief-2.json (garment state-effects S4)"
+  },
+  "state_anatomy": {
+    "wet": {
+      "cling_channel": "Grm_SwimBrief_Cling",
+      "cling_max": 0.6,
+      "darken": 0.62,
+      "roughness_hi": 1.0,
+      "roughness_lo": 0.3,
+      "translucency": 0.2
+    }
+  },
+  "version": 1
+}
