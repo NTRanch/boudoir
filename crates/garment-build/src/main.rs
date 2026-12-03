@@ -19,6 +19,11 @@
 //!           document; with --base <file> (or
 //!           --base-pending) the relational instance law
 //!           runs against the named base
+//!   offbuild  convert a worn garment GLB into an `off`
+//!           build (S3 don/doff selection form): --glb
+//!           <worn.glb> --template <template/2 doc>
+//!           --form held|dropped --out <file.glb>; the
+//!           template must declare fasteners
 //!
 //! Inputs are always verified: the resolved document and the
 //! body document against their freezes of record, the body
@@ -52,7 +57,7 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> GwbResult<()> {
     let (cmd, rest) = args
         .split_first()
-        .ok_or_else(|| GwbError::field("usage: garment-build <draft|build|verify|check|hash|behaviour|template2|instance|state-fit> [options]".into()))?;
+        .ok_or_else(|| GwbError::field("usage: garment-build <draft|build|verify|check|hash|behaviour|template2|instance|state-fit|offbuild> [options]".into()))?;
     let opts = parse_opts(rest);
     match cmd.as_str() {
         "draft" => cmd_draft(&opts),
@@ -60,6 +65,7 @@ fn run(args: &[String]) -> GwbResult<()> {
         "verify" => cmd_verify(&opts),
         "check" => cmd_check(&opts),
         "state-fit" => cmd_state_fit(&opts),
+        "offbuild" => cmd_offbuild(&opts),
         "hash" => cmd_hash(&opts),
         "behaviour" => cmd_behaviour(&opts),
         "template2" => cmd_template2(&opts),
@@ -1139,6 +1145,42 @@ fn run_check_state(
             .map(|(code, detail)| format!("{code}: {detail}"))
             .collect())
     }
+}
+
+/// Garment state-effects S3: emit an `off` build (DESIGN
+/// §3.3) from a worn garment GLB. The template of record
+/// must declare fasteners; the conversion itself is
+/// `offbuild::convert_off_build` — deterministic, and the
+/// gated build path is untouched.
+fn cmd_offbuild(opts: &HashMap<String, String>) -> GwbResult<()> {
+    let glb_path = req(opts, "glb")?;
+    let form = garment_build::offbuild::OffForm::parse(&req(opts, "form")?)?;
+    let text = read_text(&req(opts, "template")?)?;
+    let template = garment_build::template::Template::parse(&text)
+        .map_err(|e| GwbError::new(e.code, e.message.clone()))?;
+    let fastener_count = template
+        .state_anatomy()
+        .map(|a| a.fasteners.len())
+        .unwrap_or(0);
+    let bytes = read_file(&glb_path)?;
+    let (out, outcome) = garment_build::offbuild::convert_off_build(&bytes, form, fastener_count)?;
+    let out_path = req(opts, "out")?;
+    std::fs::write(&out_path, &out).map_err(|e| {
+        GwbError::field(format!("cannot write off build to {out_path}: {e}"))
+    })?;
+    println!(
+        "offbuild: {} form of {} ({} fasteners declared)",
+        form.as_str(),
+        template.id(),
+        fastener_count
+    );
+    println!("offbuild: source sha256 {}", outcome.source_sha256);
+    println!(
+        "offbuild: {} meshes, {} vertices, {} triangles",
+        outcome.meshes, outcome.vertices, outcome.triangles
+    );
+    println!("offbuild: wrote {out_path} (sha256 {})", outcome.output_sha256);
+    Ok(())
 }
 
 /// One panel's mesh from a pieces GLB: positions, indices,

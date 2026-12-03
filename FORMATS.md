@@ -333,6 +333,39 @@ is the un-mapping back to panel parameter space, and
 the state machinery always works in the un-mapped
 fractions.
 
+### Off builds — the don/doff selection forms (state-effects S3, 2026-12-03)
+
+S3 emits the `off` forms of DESIGN §3.3:
+`garment-build offbuild --glb <worn.glb> --template
+<template/2> --form held|dropped --out <file.glb>` converts
+a worn garment-build GLB into the build a runtime draws
+for the `off_held` / `off_dropped` states. The conversion
+is a pure function of the worn GLB bytes (deterministic;
+twin runs byte-identical; the gated build path is
+untouched): the `skins` array and every node's `skin`
+field are dropped, the body skeleton nodes are dropped
+(the garment meshes become the scene roots), `JOINTS_0` /
+`WEIGHTS_0` attributes and all morph `targets` are
+dropped — state morphs belong to the worn form; an off
+garment is a rigid prop in v1 — and positions, normals,
+UVs, tangents, indices and materials carry over
+unchanged. The output stamps `off_form`, `off_state` and
+`off_source_sha256` into `extras.garment-build` beside
+the source build's own extras. The template must declare
+fasteners: a stateless template, or one whose anatomy
+declares none, refuses `GTM-STATE-OFF`, as does a source
+GLB with no `extras.garment-build` block; an unknown form
+token refuses `GWB-STATE-OFF-FORM`. v1 limit, named
+(DESIGN §3.3): `held` and `dropped` carry the same
+geometry — the worn build rigid-posed; a draped dropped
+form awaits a loose behaviour bake. Off builds are not
+census artefacts (they are not worn); G4-S does not apply
+to them. The motion-clip side of S3 — the garment
+channel group, the don state machine, and `off_held`
+parenting — lives in the torogao-motion-clip crate's
+`garment` module (format `torogao-motion-clip-garment/1`,
+a sibling document under the clip format's §11 version
+law; see the S3 record).
 ### `expression-adaptation/1` (expression family)
 
 A per-girl Fac_ panel subset:
