@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(215));
+    assert_eq!(census["checked"], json!(234));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(215));
+    assert_eq!(a["count"], json!(234));
 }
 
 #[test]
@@ -1326,6 +1326,140 @@ fn kotama_axis_entry_field_refused() {
     assert!(
         err.message.contains("bogus_axis_field"),
         "refusal names the field: {}",
+        err.message
+    );
+}
+
+// ─── Haptics family (G2, 2026-12-03) ──────────────────
+
+const HAPTIC_PROFILE_IDS: [&str; 18] = [
+    "alma-haptic-profile",
+    "cordelia-haptic-profile",
+    "kaisa-haptic-profile",
+    "katya-haptic-profile",
+    "lana-haptic-profile",
+    "lux-haptic-profile",
+    "manon-haptic-profile",
+    "maren-haptic-profile",
+    "piper-haptic-profile",
+    "prima-haptic-profile",
+    "sadie-haptic-profile",
+    "sloane-haptic-profile",
+    "solenne-haptic-profile",
+    "umbra-haptic-profile",
+    "valentina-haptic-profile",
+    "vivienne-haptic-profile",
+    "yuna-haptic-profile",
+    "zuzana-haptic-profile",
+];
+
+#[test]
+fn haptics_enrolments_present_and_valid() {
+    // The structure and all 18 character profiles are
+    // enrolled; each profile validates against the
+    // structure through the tool surface. The per-profile
+    // freeze table of record is G2-RECORD.md.
+    let mut store = shipped();
+    let (entry, _doc) = store
+        .get_document("haptic-structure")
+        .expect("haptic structure reads");
+    assert_eq!(entry.family, "haptics");
+    for id in HAPTIC_PROFILE_IDS {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+    }
+}
+
+#[test]
+fn haptic_profile_without_canon_source_refused() {
+    // CONTROL: a character profile carrying no
+    // canon_source refuses by name (BDR-PROVENANCE) —
+    // canon or nothing.
+    let mut document = shipped_doc("prima-haptic-profile");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-haptic-nocanon"));
+    obj.remove("canon_source");
+    let (_dir, out) = enrol_into_scratch("haptic-nocanon", document, "nsfw-pure");
+    let err = out.expect_err("canon-less profile must be refused");
+    assert_eq!(err.code, "BDR-PROVENANCE", "got: {}", err.message);
+}
+
+#[test]
+fn haptic_profile_override_claim_refused() {
+    // CONTROL: an ache override claim nested inside a
+    // pattern block refuses by name (BDR-ACHE) — a haptic
+    // template is data under ache's gate and cannot carry
+    // an arming, a ceiling, or a refusal conversion.
+    let mut document = shipped_doc("prima-haptic-profile");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-haptic-override"));
+    obj["patterns"][0]["sections"][0]["blocks"][0]["clamp_on_refusal"] = json!(true);
+    let (_dir, out) = enrol_into_scratch("haptic-override", document, "nsfw-pure");
+    let err = out.expect_err("override claim must be refused");
+    assert_eq!(err.code, "BDR-ACHE", "got: {}", err.message);
+    assert!(
+        err.message.contains("clamp_on_refusal"),
+        "refusal names the key: {}",
+        err.message
+    );
+}
+
+#[test]
+fn haptic_profile_malformed_pattern_refused() {
+    // CONTROL: a pattern block outside ache's own load
+    // law (top 101, past the percent scale) refuses by
+    // name (BDR-FIELD).
+    let mut document = shipped_doc("prima-haptic-profile");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-haptic-malformed"));
+    obj["patterns"][0]["sections"][0]["blocks"][0]["top"] = json!(101);
+    let (_dir, out) = enrol_into_scratch("haptic-malformed", document, "nsfw-pure");
+    let err = out.expect_err("malformed pattern must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+}
+
+#[test]
+fn haptic_profile_tampered_read_refused() {
+    // CONTROL: tamper one enrolled profile on disk; the
+    // read refuses by name (BDR-FREEZE), never serving
+    // the tampered bytes.
+    let dir = temp_dir("haptic-badfreeze");
+    copy_tree(Path::new("catalogue"), &dir);
+    let target = dir.join("templates/prima-haptic-profile.json");
+    let text = fs::read_to_string(&target).expect("read profile");
+    let tampered = text.replacen("\"Prima\"", "\"Prina\"", 1);
+    assert_ne!(text, tampered, "the tamper must change the file");
+    fs::write(&target, tampered).expect("write tampered");
+    let store = Store::open(&dir).expect("store opens");
+    let err = store
+        .get_document("prima-haptic-profile")
+        .expect_err("tampered freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+}
+
+#[test]
+fn haptic_unlanded_kind_refused() {
+    // CONTROL: a game-profile instance refuses by name
+    // until its instance law lands (tranche G3) — the
+    // structure declares the kind; declaration is not
+    // admission.
+    let document = json!({
+        "format": "haptic-template/1",
+        "id": "gate-haptic-game",
+        "version": 1,
+        "provenance": good_provenance(),
+        "base_template": shipped_doc("prima-haptic-profile")["base_template"].clone(),
+        "kind": "game-profile",
+        "parameters": [],
+        "profile": {}
+    });
+    let (_dir, out) = enrol_into_scratch("haptic-game-kind", document, "nsfw");
+    let err = out.expect_err("unlanded kind must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("game-profile"),
+        "refusal names the kind: {}",
         err.message
     );
 }
