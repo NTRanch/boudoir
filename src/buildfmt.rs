@@ -207,6 +207,7 @@ pub fn validate(document: &Value) -> BdrResult<String> {
                     "clearance_m",
                     "format",
                     "glb_weld_grid_m",
+                    "ring_budgets",
                     "ring_spacing_max_m",
                     "ring_vertices",
                     "scale_bisection",
