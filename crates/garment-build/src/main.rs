@@ -24,6 +24,9 @@
 //!           <worn.glb> --template <template/2 doc>
 //!           --form held|dropped --out <file.glb>; the
 //!           template must declare fasteners
+//!   build/check --tear <id> [--extent <e>]  tear a
+//!           declared tear line at build extent e (S5);
+//!           extent 0 is the untorn build byte for byte
 //!
 //! Inputs are always verified: the resolved document and the
 //! body document against their freezes of record, the body
@@ -329,6 +332,19 @@ fn cmd_build(opts: &HashMap<String, String>) -> GwbResult<()> {
                 );
                 for row in &outcome.census_rows {
                     println!("state census: {row}");
+                }
+                if let Some(tear) = &outcome.tear {
+                    println!(
+                        "state tear: {} extent {} ({} separated spine vertices, \
+                         max separation {:.6} m, max fray {:.6} m, void {}/{})",
+                        tear.id,
+                        tear.extent,
+                        tear.measures.separated_vertices,
+                        tear.measures.max_separation_m,
+                        tear.measures.max_fray_m,
+                        tear.measures.void_covered,
+                        tear.measures.void_samples
+                    );
                 }
                 if let Some(wet) = &outcome.wet {
                     println!(
@@ -908,6 +924,7 @@ fn load_state_context(
     garment_build::instance::StateTable,
     std::collections::BTreeMap<String, f64>,
     garment_build::template::StateAnatomy,
+    Option<garment_build::tear::TearRequest>,
 )> {
     use garment_build::instance::{BaseResolution, InstanceDoc};
     use garment_build::template::Template;
@@ -950,7 +967,27 @@ fn load_state_context(
             fasteners: Vec::new(),
             wet: None,
         });
-    Ok((template, doc, state_name, table, amounts, anatomy))
+    // The tear request (S5): `--tear <id> [--extent <e>]`,
+    // extent defaulting to 1 (the fully separated line).
+    // Declaration law itself is the library's
+    // (`tear::validate_tear` at build; the stamp census at
+    // check).
+    let tear = match opts.get("tear") {
+        Some(id) => {
+            let extent = match opts.get("extent") {
+                Some(raw) => raw.parse::<f64>().map_err(|_| {
+                    GwbError::field(format!("--extent `{raw}` is not a number"))
+                })?,
+                None => 1.0,
+            };
+            Some(garment_build::tear::TearRequest {
+                id: id.clone(),
+                extent,
+            })
+        }
+        None => None,
+    };
+    Ok((template, doc, state_name, table, amounts, anatomy, tear))
 }
 
 /// The build surface's state request, when any state option
@@ -965,11 +1002,12 @@ fn load_state_request(
     let wants = opts.contains_key("template")
         || opts.contains_key("instance")
         || opts.contains_key("state")
-        || opts.contains_key("channels");
+        || opts.contains_key("channels")
+        || opts.contains_key("tear");
     if !wants {
         return Ok(None);
     }
-    let (template, doc, state_name, table, amounts, anatomy) =
+    let (template, doc, state_name, table, amounts, anatomy, tear) =
         load_state_context(opts, "template")?;
     if template.id() != resolved.template_id {
         return Err(GwbError::new(
@@ -991,12 +1029,15 @@ fn load_state_request(
         ));
     }
     let wet_slots = template.material_pairs();
+    let template_freeze = template.freeze_sha256();
     Ok(Some(garment_build::state::StateRequest {
         state_name,
         table,
         amounts,
         anatomy,
         wet_slots,
+        tear,
+        template_freeze,
     }))
 }
 
@@ -1015,7 +1056,7 @@ fn run_check_state(
         println!("check: bar G4-S NOT RUN -- no --body-glb given");
         return Ok(Vec::new());
     };
-    let (template, _doc, state_name, table, amounts, anatomy) =
+    let (template, _doc, state_name, table, amounts, anatomy, tear_req) =
         load_state_context(opts, "base")?;
     let body_bytes = read_file(body_path)?;
     let body_meshes: Option<Vec<String>> = opts
@@ -1206,6 +1247,7 @@ fn run_check_state(
     // Displaced triangles per panel, from the artefact
     // itself: base positions + morph target deltas.
     let mut panel_tris: Vec<(String, Vec<[[f32; 3]; 3]>)> = Vec::new();
+    let mut panel_positions: Vec<(String, Vec<[f32; 3]>)> = Vec::new();
     let mut displaced_all: Vec<[f32; 3]> = Vec::new();
     for mesh in &meshes {
         let mesh_name = mesh.get("name").and_then(Value::as_str).unwrap_or("");
@@ -1268,7 +1310,129 @@ fn run_check_state(
             })
             .collect();
         displaced_all.extend_from_slice(&displaced);
+        panel_positions.push((panel.clone(), displaced));
         panel_tris.push((panel, tris));
+    }
+    // The tear census (S5, DESIGN §6 rule 3): when the
+    // artefact carries a tear stamp, its construction is
+    // measured against the declaration — lip separation
+    // vs the declared profile, the fray census inside
+    // its declared band, and the exposed region reading
+    // void for garment samples. A check request naming a
+    // tear the artefact does not carry refuses by name;
+    // stamp/request/declaration skew is
+    // GWB-CHECK-TEAR-DECL.
+    let mut tear_failures: Vec<String> = Vec::new();
+    let tear_stamp = glb
+        .json
+        .pointer("/extras/garment-build/tear")
+        .cloned();
+    match (&tear_req, &tear_stamp) {
+        (Some(req), None) if req.extent > 0.0 => {
+            return Err(GwbError::new(
+                "GWB-CHECK-TEAR-DECL",
+                format!(
+                    "the check request names tear `{}` at extent {} but the artefact \
+                     carries no tear stamp",
+                    req.id, req.extent
+                ),
+            ));
+        }
+        (_, Some(stamp)) => {
+            let stamp_id = stamp
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let (stamp_extent, spine) =
+                garment_build::tear::parse_stamp(stamp).map_err(GwbError::field)?;
+            if let Some(req) = &tear_req {
+                if req.id != stamp_id || (req.extent - stamp_extent).abs() > 1e-12 {
+                    tear_failures.push(format!(
+                        "GWB-CHECK-TEAR-DECL: the artefact's tear stamp records tear \
+                         `{stamp_id}` at extent {stamp_extent} but the check request \
+                         names tear `{}` at extent {} — restate the build's tear \
+                         with --tear/--extent",
+                        req.id, req.extent
+                    ));
+                }
+            }
+            let stamp_freeze = stamp
+                .get("template_freeze")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if stamp_freeze != template.freeze_sha256() {
+                tear_failures.push(format!(
+                    "GWB-CHECK-TEAR-DECL: the tear stamp pins template freeze \
+                     {stamp_freeze} but the base template freezes {}",
+                    template.freeze_sha256()
+                ));
+            }
+            match anatomy.tears.iter().find(|t| t.id == stamp_id) {
+                None => tear_failures.push(format!(
+                    "GWB-CHECK-TEAR-DECL: the artefact's tear stamp names tear \
+                     `{stamp_id}`, which the template's state anatomy does not declare"
+                )),
+                Some(decl) => {
+                    let stamp_panel = stamp
+                        .get("panel")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let scalars_match = stamp
+                        .get("lip_lift_m")
+                        .and_then(Value::as_f64)
+                        .map(|v| v == decl.lip_lift_m)
+                        .unwrap_or(false)
+                        && stamp
+                            .get("fray_m")
+                            .and_then(Value::as_f64)
+                            .map(|v| v == decl.fray_m)
+                            .unwrap_or(false);
+                    if stamp_panel != decl.panel || !scalars_match {
+                        tear_failures.push(format!(
+                            "GWB-CHECK-TEAR-DECL: the tear stamp's panel/scalars \
+                             (panel `{stamp_panel}`) differ from tear `{}`'s \
+                             declaration (panel `{}`)",
+                            decl.id, decl.panel
+                        ));
+                    }
+                    let positions = panel_positions
+                        .iter()
+                        .find(|(name, _)| *name == decl.panel)
+                        .map(|(_, p)| p.as_slice())
+                        .unwrap_or(&[]);
+                    let tris = panel_tris
+                        .iter()
+                        .find(|(name, _)| *name == decl.panel)
+                        .map(|(_, t)| t.as_slice())
+                        .unwrap_or(&[]);
+                    let measures = garment_build::tear::measure_tear(
+                        decl, stamp_extent, &spine, positions, tris,
+                    );
+                    println!(
+                        "check: TEAR tear={} extent={} separated={} max_separation={:.6} \
+                         separation_err={:.6} max_fray={:.6} void={}/{}",
+                        decl.id,
+                        stamp_extent,
+                        measures.separated_vertices,
+                        measures.max_separation_m,
+                        measures.worst_separation_err_m,
+                        measures.max_fray_m,
+                        measures.void_covered,
+                        measures.void_samples
+                    );
+                    for (code, detail) in
+                        garment_build::tear::judge_tear(decl, stamp_extent, &measures)
+                    {
+                        tear_failures.push(format!("{code}: {detail}"));
+                    }
+                    if tear_failures.is_empty() {
+                        println!("check: bar TEAR PASS (tear construction census)");
+                    }
+                }
+            }
+        }
+        _ => {}
     }
     let verdict = g4s_census(&displaced_all, &panel_tris, &body, &table);
     for row in &verdict.rows {
@@ -1283,6 +1447,7 @@ fn run_check_state(
         .map(|(code, detail)| format!("{code}: {detail}"))
         .collect();
     failures.extend(wet_failures);
+    failures.extend(tear_failures);
     Ok(failures)
 }
 
