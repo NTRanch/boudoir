@@ -221,7 +221,7 @@ family law, census-with-rollback) is identical on both faces.
 <details>
 <summary><strong>Versioning</strong></summary>
 
-Development register: **0.13.0** (two-register versioning — the
+Development register: **0.14.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 0.10.0 lands the haptics family (`haptic-template/1`): the
 haptic structure and the fleet's 18 ache character profiles
@@ -247,6 +247,15 @@ the completed bytes against the recorded profile
 freeze (generic-BLE tranche T5). The fourteen
 wizard-frozen profiles are the first enrolments.
 Catalogue 241 → 256.
+0.14.0 lands the device-profile revision
+(`ble-device-profile/2`): the additive sibling of
+the /1 format, admitting the enrolment wizard's A1
+shapes — combined-stop profiles (a stop `via`) and
+derived-channel profiles (a channel `derived`) —
+with their full field sets, the /1 format and its
+enrolments untouched (generic-BLE tranche T6). The
+six A1 wizard-frozen profiles are the revision's
+first enrolments. Catalogue 256 → 263.
 
 </details>
 

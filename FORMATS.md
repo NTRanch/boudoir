@@ -1018,3 +1018,51 @@ fourteen wizard-frozen profiles of the generic-BLE
 programme's T3/T4 tranches (the AcheSim UART,
 single-write, multi, twin, write-only, alert, DROP,
 DROP-duration, and stop-drop classes).
+
+### `ble-device-profile/2` — the device-profile revision (generic-BLE T6, 2026-12-03)
+
+The revision is the format's additive sibling: `/1`
+stays frozen — its structure and its fifteen
+enrolments untouched — and every document `/1`'s law
+admits, the revision's law admits. Its own structure
+document (`device-profile-structure-2`) restates the
+same kind, the same envelope and profile fields, and
+the same capability and anchor-kind vocabularies;
+the envelope and the base reference name
+`ble-device-profile/2`, while the embedded wizard
+document still names `ble-device-profile/1` — the
+loader format its freeze covers.
+
+What the revision adds is the enrolment wizard's A1
+shapes, refused by name under `/1`'s closed field
+sets. A stop may carry a `via` block — the unit's
+documented combined stop (kind `combined`, the stop
+characteristic's UUID, the stop bytes) — recorded
+only on a stop the wizard verified through that
+characteristic, and never naming the channel's own
+characteristic. A channel may carry a `derived`
+block — the base channel it is derived over, its
+centre, span and rate bounds — admitted only over a
+stop-verified base channel in the same profile, its
+parameters inside the base's unified range, driving
+the base's own service and characteristic. And the
+A1 passes' enrolment steps carry their own added
+fields — `channel`, and on a combined-stop step
+`stop_char_uuid`, which must agree with the named
+channel's recorded `via` — with the reply-evidence
+fields omitted that those passes cannot claim. The
+anchor split and the `BDR-ACHE` override vocabulary
+bind exactly as under `/1`.
+
+A derived channel enrols as a derived channel:
+carried, its derivation visible in the frozen bytes,
+never laundered into a plain channel. Consumption
+is unchanged — verify-then-bind under the
+`ble-device-profile/1` loader — and ache's runtime
+binds a derived channel unmapped and refuses it at
+execution by name
+(`derived_channel_runtime_unmodelled`). First
+enrolments: the six A1 wizard-frozen profiles — two
+combined-stop classes, the derived-channel multi
+class, and three plain multi classes from the same
+run.

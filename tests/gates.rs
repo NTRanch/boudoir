@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(256));
+    assert_eq!(census["checked"], json!(263));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(256));
+    assert_eq!(a["count"], json!(263));
 }
 
 #[test]
@@ -1830,6 +1830,404 @@ fn device_profile_tampered_read_refused() {
     let store = Store::open(&dir).expect("store opens");
     let err = store
         .get_document("achesimuart-5a47c423")
+        .expect_err("tampered freeze must be refused");
+    assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
+}
+
+// ----------------------------------------------------------------
+// The device-profile revision (generic-BLE tranche T6)
+// ----------------------------------------------------------------
+
+const DEVICE_PROFILE_V2_IDS: [&str; 6] = [
+    "achesimcombinedstop-59640403",
+    "achesimcombinedstop-67606e2a",
+    "achesimmulti-1403e296",
+    "achesimmulti-673e8556",
+    "achesimmulti-aaf78f23",
+    "achesimmulti-eced48fe",
+];
+
+#[test]
+fn device_profiles_v2_present_and_valid() {
+    // The revision's structure and all six A1
+    // wizard-frozen profiles are enrolled under
+    // `ble-device-profile/2`; each validates against
+    // the revision's structure through the tool
+    // surface. The first revision's fifteen
+    // enrolments stand untouched (the T5 gate above
+    // still counts them). The per-profile freeze
+    // table of record is T6-RECORD.md.
+    let mut store = shipped();
+    let (entry, _doc) = store
+        .get_document("device-profile-structure-2")
+        .expect("device-profile structure-2 reads");
+    assert_eq!(entry.family, "haptics");
+    let count = store
+        .entries()
+        .iter()
+        .filter(|e| e.format == "ble-device-profile/2")
+        .count();
+    assert_eq!(count, 7, "structure-2 plus six instances");
+    for id in DEVICE_PROFILE_V2_IDS {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+    }
+}
+
+#[test]
+fn device_profile_v2_combined_stop_carried() {
+    // The combined-stop profiles enrol with their
+    // stop `via` blocks verbatim: the documented
+    // combined stop (kind `combined`, the stop
+    // characteristic, the stop bytes) recorded on
+    // each channel the wizard verified through it.
+    let (_entry, document) = shipped()
+        .get_document("achesimcombinedstop-59640403")
+        .expect("combined-stop profile reads");
+    let channels = document["profile"]["channels"]
+        .as_array()
+        .expect("channels");
+    assert_eq!(channels.len(), 2);
+    for channel in channels {
+        let via = &channel["stop"]["via"];
+        assert_eq!(via["kind"], json!("combined"), "{}", channel["name"]);
+        assert_eq!(
+            via["char_uuid"],
+            json!("0000a042-0000-1000-8000-00805f9b34fb"),
+            "{}",
+            channel["name"]
+        );
+        assert_eq!(via["bytes_hex"], json!("00"), "{}", channel["name"]);
+        assert_eq!(channel["stop"]["verified"], json!(true));
+    }
+    // The sibling profile: vibrate verified through
+    // the combined stop, rotate never verified by
+    // any route — carried unverified and carrying no
+    // `via` (a `via` rides only on a verified stop).
+    let (_entry, document) = shipped()
+        .get_document("achesimcombinedstop-67606e2a")
+        .expect("combined-stop sibling reads");
+    let channels = document["profile"]["channels"]
+        .as_array()
+        .expect("channels");
+    let rotate = channels
+        .iter()
+        .find(|c| c["name"] == json!("rotate"))
+        .expect("rotate channel carried");
+    assert_eq!(rotate["stop"]["verified"], json!(false));
+    assert!(
+        rotate["stop"].get("via").is_none(),
+        "an unverified stop carries no via"
+    );
+    let vibrate = channels
+        .iter()
+        .find(|c| c["name"] == json!("vibrate"))
+        .expect("vibrate channel carried");
+    assert_eq!(vibrate["stop"]["via"]["kind"], json!("combined"));
+}
+
+#[test]
+fn device_profile_v2_derived_channel_carried() {
+    // The derived-channel profile enrols with the
+    // derivation visible in the frozen bytes: the
+    // oscillate channel's `derived` block names its
+    // base, centre, span and rate bounds verbatim,
+    // and its stop is the base's verified stop. It
+    // enrols as a derived channel — carried, never
+    // laundered into a plain channel (ache's runtime
+    // refuses it at execution by name; that gate
+    // lives on the ache side).
+    let (_entry, document) = shipped()
+        .get_document("achesimmulti-eced48fe")
+        .expect("derived-channel profile reads");
+    let channels = document["profile"]["channels"]
+        .as_array()
+        .expect("channels");
+    assert_eq!(channels.len(), 3);
+    let oscillate = channels
+        .iter()
+        .find(|c| c["name"] == json!("oscillate"))
+        .expect("oscillate channel carried");
+    let derived = &oscillate["derived"];
+    assert_eq!(derived["from_channel"], json!("vibrate"));
+    assert_eq!(derived["centre"], json!(10));
+    assert_eq!(derived["span"], json!(5));
+    assert_eq!(derived["rate_bounds_ms"], json!([200, 1000]));
+    assert_eq!(oscillate["stop"]["verified"], json!(true));
+    let vibrate = channels
+        .iter()
+        .find(|c| c["name"] == json!("vibrate"))
+        .expect("base channel carried");
+    assert_eq!(vibrate["stop"]["verified"], json!(true));
+    assert_eq!(oscillate["char_uuid"], vibrate["char_uuid"]);
+}
+
+#[test]
+fn device_profile_v2_additive_over_v1() {
+    // The revision is additive: a document the first
+    // revision admitted enrols under the revision
+    // whole — here the shipped UART profile,
+    // re-pointed at the revision's envelope and
+    // structure, enrols into a scratch catalogue.
+    let mut document = shipped_doc("achesimuart-5a47c423");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-additive"));
+    obj.insert("format".into(), json!("ble-device-profile/2"));
+    obj.insert(
+        "base_template".into(),
+        json!({
+            "format": "ble-device-profile/2",
+            "id": "device-profile-structure-2",
+            "sha256": "bb7f4f87503dfc52e66cf68922a8f7745c7569af685496dcd7d7648a84b0502e"
+        }),
+    );
+    obj["profile"]["profile_id"] = json!("gate-device-v2-additive");
+    let (_dir, out) = enrol_into_scratch("device-v2-additive", document, "nsfw");
+    out.expect("a v1-admitted document enrols under the revision");
+}
+
+#[test]
+fn device_profile_v2_anchor_smuggled_refused() {
+    // CONTROL (the anchor split, under the revision):
+    // a concrete anchor smuggled into a revision
+    // profile refuses by name (BDR-FIELD), exactly as
+    // under the first revision.
+    let mut document = shipped_doc("achesimcombinedstop-59640403");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-anchor"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-anchor");
+    obj["profile"]["identity"]["anchor"] = json!("C0:00:00:00:00:43");
+    let (_dir, out) = enrol_into_scratch("device-v2-anchor", document, "nsfw");
+    let err = out.expect_err("smuggled anchor must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("`anchor`"),
+        "refusal names the anchor: {}",
+        err.message
+    );
+}
+
+#[test]
+fn device_profile_v2_via_law_refused() {
+    // CONTROL: a `via` on an unverified stop refuses
+    // by name (BDR-FIELD) — the wizard records a
+    // combined stop only where it exercised and
+    // verified the halt. The sibling profile's
+    // rotate channel is the unverified carrier.
+    let mut document = shipped_doc("achesimcombinedstop-67606e2a");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-via-unverified"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-via-unverified");
+    let channels = obj["profile"]["channels"]
+        .as_array_mut()
+        .expect("channels");
+    let rotate = channels
+        .iter_mut()
+        .find(|c| c["name"] == json!("rotate"))
+        .expect("rotate channel");
+    rotate["stop"]["via"] = json!({
+        "bytes_hex": "00",
+        "char_uuid": "0000a042-0000-1000-8000-00805f9b34fb",
+        "kind": "combined"
+    });
+    let (_dir, out) = enrol_into_scratch("device-v2-via-unverified", document, "nsfw");
+    let err = out.expect_err("via on an unverified stop must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("via"),
+        "refusal names the via: {}",
+        err.message
+    );
+
+    // CONTROL: a `via` kind the wizard never produces
+    // refuses by name (BDR-FIELD).
+    let mut document = shipped_doc("achesimcombinedstop-59640403");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-via-kind"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-via-kind");
+    obj["profile"]["channels"][0]["stop"]["via"]["kind"] = json!("dedicated");
+    let (_dir, out) = enrol_into_scratch("device-v2-via-kind", document, "nsfw");
+    let err = out.expect_err("unknown via kind must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("via kind"),
+        "refusal names the kind: {}",
+        err.message
+    );
+
+    // CONTROL: a `via` naming the channel's own
+    // characteristic refuses by name (BDR-FIELD) — a
+    // combined stop is exercised on another
+    // characteristic.
+    let mut document = shipped_doc("achesimcombinedstop-59640403");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-via-own"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-via-own");
+    obj["profile"]["channels"][0]["stop"]["via"]["char_uuid"] =
+        json!("0000a024-0000-1000-8000-00805f9b34fb");
+    let (_dir, out) = enrol_into_scratch("device-v2-via-own", document, "nsfw");
+    let err = out.expect_err("via naming the own characteristic must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("own characteristic"),
+        "refusal names the fault: {}",
+        err.message
+    );
+}
+
+#[test]
+fn device_profile_v2_step_law_refused() {
+    // CONTROL: a combined-stop step whose recorded
+    // stop characteristic disagrees with the channel's
+    // recorded combined stop refuses by name
+    // (BDR-FIELD) — the step is the evidence the
+    // `via` rests on, and the two may not disagree.
+    let mut document = shipped_doc("achesimcombinedstop-59640403");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-step-stop-char"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-step-stop-char");
+    let steps = obj["profile"]["enrolment"]["steps"]
+        .as_array_mut()
+        .expect("steps");
+    let step = steps
+        .iter_mut()
+        .find(|s| {
+            s["phase"] == json!("combined_stop") && s["channel"] == json!("vibrate")
+        })
+        .expect("vibrate combined-stop step");
+    step["stop_char_uuid"] = json!("0000a024-0000-1000-8000-00805f9b34fb");
+    let (_dir, out) = enrol_into_scratch("device-v2-step-stop-char", document, "nsfw");
+    let err = out.expect_err("disagreeing step evidence must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("stop_char_uuid"),
+        "refusal names the field: {}",
+        err.message
+    );
+
+    // CONTROL: a combined-stop step naming a channel
+    // the profile does not carry refuses by name
+    // (BDR-FIELD).
+    let mut document = shipped_doc("achesimcombinedstop-59640403");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-step-channel"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-step-channel");
+    let steps = obj["profile"]["enrolment"]["steps"]
+        .as_array_mut()
+        .expect("steps");
+    let step = steps
+        .iter_mut()
+        .find(|s| s["phase"] == json!("combined_stop"))
+        .expect("a combined-stop step");
+    step["channel"] = json!("nope");
+    let (_dir, out) = enrol_into_scratch("device-v2-step-channel", document, "nsfw");
+    let err = out.expect_err("step naming an unknown channel must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("not a channel of this profile"),
+        "refusal names the fault: {}",
+        err.message
+    );
+}
+
+#[test]
+fn device_profile_v2_derived_law_refused() {
+    // CONTROL: a derivation over a base whose stop is
+    // not verified refuses by name (BDR-FIELD) — the
+    // wizard's derived_channel_refused_stop_unverified
+    // restated. Flipping the base's verified flag is
+    // the whole tamper; the base alone would enrol
+    // carried-unverified, the derivation may not.
+    let mut document = shipped_doc("achesimmulti-eced48fe");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-derived-base"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-derived-base");
+    let channels = obj["profile"]["channels"]
+        .as_array_mut()
+        .expect("channels");
+    let vibrate = channels
+        .iter_mut()
+        .find(|c| c["name"] == json!("vibrate"))
+        .expect("base channel");
+    vibrate["stop"]["verified"] = json!(false);
+    let (_dir, out) = enrol_into_scratch("device-v2-derived-base", document, "nsfw");
+    let err = out.expect_err("derivation over an unverified base must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("derived_channel_refused_stop_unverified"),
+        "refusal names the wizard's refusal: {}",
+        err.message
+    );
+
+    // CONTROL: derivation parameters leaving the
+    // base's unified range refuse by name (BDR-FIELD)
+    // — centre 18 ± span 5 leaves 0..=20.
+    let mut document = shipped_doc("achesimmulti-eced48fe");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-derived-range"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-derived-range");
+    obj["profile"]["channels"][2]["derived"]["centre"] = json!(18);
+    let (_dir, out) = enrol_into_scratch("device-v2-derived-range", document, "nsfw");
+    let err = out.expect_err("out-of-range derivation must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("derived_channel_refused_parameters_out_of_range"),
+        "refusal names the wizard's refusal: {}",
+        err.message
+    );
+
+    // CONTROL: a derivation naming a base the profile
+    // does not carry refuses by name (BDR-FIELD).
+    let mut document = shipped_doc("achesimmulti-eced48fe");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-derived-missing"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-derived-missing");
+    obj["profile"]["channels"][2]["derived"]["from_channel"] = json!("nope");
+    let (_dir, out) = enrol_into_scratch("device-v2-derived-missing", document, "nsfw");
+    let err = out.expect_err("derivation over a missing base must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("not a channel of this profile"),
+        "refusal names the fault: {}",
+        err.message
+    );
+
+    // CONTROL: a derived channel pointing at a
+    // different characteristic than its base's
+    // refuses by name (BDR-FIELD) — the derivation
+    // drives the base's own characteristic.
+    let mut document = shipped_doc("achesimmulti-eced48fe");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-device-v2-derived-char"));
+    obj["profile"]["profile_id"] = json!("gate-device-v2-derived-char");
+    obj["profile"]["channels"][2]["char_uuid"] =
+        json!("0000a024-0000-1000-8000-00805f9b34fb");
+    let (_dir, out) = enrol_into_scratch("device-v2-derived-char", document, "nsfw");
+    let err = out.expect_err("derived channel off the base characteristic must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("char_uuid"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn device_profile_v2_tampered_read_refused() {
+    // CONTROL: tamper one enrolled revision profile
+    // on disk; the read refuses by name (BDR-FREEZE),
+    // never serving the tampered bytes.
+    let dir = temp_dir("device-v2-badfreeze");
+    copy_tree(Path::new("catalogue"), &dir);
+    let target = dir.join("templates/achesimcombinedstop-59640403.json");
+    let text = fs::read_to_string(&target).expect("read profile");
+    let tampered = text.replacen("AcheSim", "AcheSin", 1);
+    assert_ne!(text, tampered, "the tamper must change the file");
+    fs::write(&target, tampered).expect("write tampered");
+    let store = Store::open(&dir).expect("store opens");
+    let err = store
+        .get_document("achesimcombinedstop-59640403")
         .expect_err("tampered freeze must be refused");
     assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
 }

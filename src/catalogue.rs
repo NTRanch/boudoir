@@ -572,6 +572,14 @@ impl Store {
             // profiles name.
             return Ok(());
         }
+        if format == native::DEVICE_PROFILE_2_FORMAT
+            && document.get("kind").and_then(Value::as_str) == Some("structure")
+        {
+            // The device-profile revision's structure
+            // enrols against nothing, on the same
+            // terms: it is the base its profiles name.
+            return Ok(());
+        }
         let id = document
             .get("id")
             .and_then(Value::as_str)

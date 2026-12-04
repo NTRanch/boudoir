@@ -209,6 +209,33 @@
 //!   its instances and declares its three kinds
 //!   closed (the G4 precedent).
 //!
+//! The T6 revision (`ble-device-profile/2`, tranche
+//! T6) is the same format's additive sibling: the /1
+//! format stays frozen and its fifteen enrolments
+//! stand untouched, while the revision's structure
+//! (`device-profile-structure-2`) admits the two
+//! channel shapes the enrolment wizard's A1 passes
+//! produce and /1's closed field sets refused by
+//! name — a stop carrying a `via` block (a documented
+//! combined stop exercised on another characteristic)
+//! and a channel carrying a `derived` block
+//! (oscillation derived over a stop-verified base
+//! channel), and the A1 passes' enrolment steps carry
+//! their own two added fields (`channel`, and on a
+//! combined-stop step `stop_char_uuid`) with the
+//! reply-evidence fields omitted that those passes
+//! cannot claim. The revision is additive: every
+//! document
+//! /1's law admits, /2's law admits (the envelope and
+//! the base reference name the revision; the embedded
+//! wizard document still names `ble-device-profile/1`,
+//! the loader format its freeze covers). The anchor
+//! split is unchanged, and a derived channel enrols
+//! as what it is — carried, its derivation visible —
+//! never as a plain channel: ache's runtime refuses
+//! it at execution by name
+//! (`derived_channel_runtime_unmodelled`).
+//!
 //! The ache law is mechanical, not prose-only: a fixed
 //! vocabulary of override claims (`FORBIDDEN_STEP_CLAIMS`)
 //! refuses by name (`BDR-ACHE`) wherever it appears in
@@ -262,9 +289,8 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "manga-template/1" | "balloon-template/1" | "manga-page-spec/1" => Some("manga"),
         "game-pattern-template/1" => Some("game-pattern"),
         "kotama-style-spec/1" | "kotama-job/1" => Some("kotama-style"),
-        "haptic-template/1" | "ache-game-declaration/1" | "ble-device-profile/1" => {
-            Some("haptics")
-        }
+        "haptic-template/1" | "ache-game-declaration/1" | "ble-device-profile/1"
+        | "ble-device-profile/2" => Some("haptics"),
         _ => None,
     }
 }
@@ -294,6 +320,7 @@ pub fn is_instance_format(format: &str) -> bool {
             | "haptic-template/1"
             | "ache-game-declaration/1"
             | "ble-device-profile/1"
+            | "ble-device-profile/2"
     )
 }
 
@@ -2461,7 +2488,7 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
             }
             Ok(())
         }
-        "ble-device-profile/1" => {
+        "ble-device-profile/1" | "ble-device-profile/2" => {
             let ctx = "ble-device-profile";
             let kind = document
                 .get("kind")
@@ -4313,6 +4340,65 @@ pub fn validate_declaration_against_profile(
 /// three kinds closed (the G4 precedent).
 pub const DEVICE_PROFILE_FORMAT: &str = "ble-device-profile/1";
 
+/// The T6 revision of the device-profile format
+/// (`ble-device-profile/2`): the additive sibling of
+/// `/1`. The revision's envelope and base reference
+/// name `/2`; the embedded wizard document still
+/// names `/1` — the loader format its freeze covers —
+/// and the revision's channel law additionally admits
+/// the wizard's A1 shapes (a stop `via`, a channel
+/// `derived`). The `/1` law is untouched.
+pub const DEVICE_PROFILE_2_FORMAT: &str = "ble-device-profile/2";
+
+/// Which revision of the device-profile law a
+/// document is judged under. The revisions share the
+/// envelope, the profile body, the enrolment summary
+/// and the vocabularies; they differ in the format
+/// the envelope and base reference name, and in the
+/// two channel shapes only the revision admits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeviceProfileRev {
+    V1,
+    V2,
+}
+
+impl DeviceProfileRev {
+    /// The format string the envelope and the base
+    /// reference name under this revision.
+    fn envelope_format(self) -> &'static str {
+        match self {
+            DeviceProfileRev::V1 => DEVICE_PROFILE_FORMAT,
+            DeviceProfileRev::V2 => DEVICE_PROFILE_2_FORMAT,
+        }
+    }
+
+    /// Whether this revision admits the A1 channel
+    /// shapes (a stop `via`, a channel `derived`).
+    fn admits_a1_shapes(self) -> bool {
+        matches!(self, DeviceProfileRev::V2)
+    }
+}
+
+/// The fields of a stop's `via` block: the documented
+/// combined stop a channel's halt is exercised
+/// through, on another characteristic (tranche A1).
+pub const DEVICE_PROFILE_VIA_FIELDS: [&str; 3] = ["bytes_hex", "char_uuid", "kind"];
+
+/// The one `via` kind the wizard produces: the
+/// unit's documented combined stop.
+pub const DEVICE_PROFILE_VIA_KIND: &str = "combined";
+
+/// The fields of a channel's `derived` block: the
+/// derivation of an oscillation channel over a
+/// stop-verified base channel, visible in the frozen
+/// bytes (tranche A1).
+pub const DEVICE_PROFILE_DERIVED_FIELDS: [&str; 4] = [
+    "centre",
+    "from_channel",
+    "rate_bounds_ms",
+    "span",
+];
+
 /// The instance kinds the device-profile structure of
 /// record admits: the one kind, `device-profile`.
 pub const DEVICE_PROFILE_KINDS: [&str; 1] = ["device-profile"];
@@ -4403,6 +4489,36 @@ pub const DEVICE_PROFILE_STEP_FIELDS: [&str; 12] = [
     "stop_verified",
 ];
 
+/// The two step fields only the revision admits: the
+/// A1 passes record the channel a step exercised
+/// (`channel`, on combined-stop and oscillation steps)
+/// and, on a combined-stop step, the stop
+/// characteristic it exercised the halt through
+/// (`stop_char_uuid`).
+pub const DEVICE_PROFILE_STEP_A1_FIELDS: [&str; 2] = ["channel", "stop_char_uuid"];
+
+/// The step fields every step of either shape
+/// carries: the intersection of the first revision's
+/// twelve and the A1 steps' fields. Under the
+/// revision a step may omit the reply-evidence fields
+/// (`attested_vibrated`, `level_replies`,
+/// `stop_replies`) — the combined-stop and
+/// oscillation steps claim no reply evidence, because
+/// the channel's reply channel cannot corroborate a
+/// stop written elsewhere — but these nine are
+/// present on every step the wizard records.
+pub const DEVICE_PROFILE_STEP_CORE_FIELDS: [&str; 9] = [
+    "attested_stopped",
+    "char_uuid",
+    "encoding",
+    "evidence",
+    "level",
+    "phase",
+    "readback",
+    "service_uuid",
+    "stop_verified",
+];
+
 /// The gate-vocabulary capabilities a channel may name:
 /// the feature table of ache's `ble-device-profile/1`
 /// loader, restated here under the no-drift law, as the
@@ -4468,7 +4584,33 @@ fn validate_device_profile(document: &Value) -> BdrResult<()> {
         })?;
     match kind {
         "structure" => validate_device_profile_structure(document),
-        "device-profile" => validate_device_profile_instance(document),
+        "device-profile" => {
+            validate_device_profile_instance_rev(document, DeviceProfileRev::V1)
+        }
+        other => Err(BdrError::field(format!(
+            "ble-device-profile: unknown kind `{other}`"
+        ))),
+    }
+}
+
+/// The T6 revision's intrinsic pass, dispatched on
+/// the document's `kind` exactly as the first
+/// revision's: the structure (whose law the two
+/// revisions share whole), and the one instance kind
+/// under the revision's channel law.
+fn validate_device_profile_v2(document: &Value) -> BdrResult<()> {
+    let obj = document.as_object().expect("envelope checked object");
+    let kind = obj
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            BdrError::field("ble-device-profile: `kind` must be a string".to_string())
+        })?;
+    match kind {
+        "structure" => validate_device_profile_structure(document),
+        "device-profile" => {
+            validate_device_profile_instance_rev(document, DeviceProfileRev::V2)
+        }
         other => Err(BdrError::field(format!(
             "ble-device-profile: unknown kind `{other}`"
         ))),
@@ -4619,15 +4761,19 @@ fn scan_device_anchor(value: &Value, ctx: &str) -> BdrResult<()> {
     }
 }
 
-/// One device class's profile (the intrinsic pass): the
-/// wizard document enrolled as class data, validated
-/// under the loader's channel law restated. The freeze
-/// the envelope records is not recomputed here — it
-/// covers the concrete anchor, which this document
-/// deliberately does not carry; it is discharged at
-/// bind time by ache's loader over the completed bytes
-/// (the structure's consumption law).
-fn validate_device_profile_instance(document: &Value) -> BdrResult<()> {
+/// One device class's profile (the intrinsic pass,
+/// either revision): the wizard document enrolled as
+/// class data, validated under the loader's channel
+/// law restated. The freeze the envelope records is
+/// not recomputed here — it covers the concrete
+/// anchor, which this document deliberately does not
+/// carry; it is discharged at bind time by ache's
+/// loader over the completed bytes (the structure's
+/// consumption law).
+fn validate_device_profile_instance_rev(
+    document: &Value,
+    rev: DeviceProfileRev,
+) -> BdrResult<()> {
     let ctx = "ble-device-profile";
     let obj = document.as_object().expect("envelope checked object");
     // The ache-claims scan runs first, before field law
@@ -4645,9 +4791,10 @@ fn validate_device_profile_instance(document: &Value) -> BdrResult<()> {
     )?;
     req_str(base_ref, "id", &format!("{ctx}.base_template"))?;
     let base_format = req_str(base_ref, "format", &format!("{ctx}.base_template"))?;
-    if base_format != DEVICE_PROFILE_FORMAT {
+    if base_format != rev.envelope_format() {
         return Err(BdrError::field(format!(
-            "{ctx}.base_template: `format` must be `{DEVICE_PROFILE_FORMAT}`, got `{base_format}`"
+            "{ctx}.base_template: `format` must be `{}`, got `{base_format}`",
+            rev.envelope_format()
         )));
     }
     req_sha256(base_ref, "sha256", &format!("{ctx}.base_template"))?;
@@ -4659,6 +4806,12 @@ fn validate_device_profile_instance(document: &Value) -> BdrResult<()> {
     let profile = req_obj(obj, "profile", ctx)?;
     let pctx = format!("{ctx}.profile");
     exact_fields(profile, &DEVICE_PROFILE_PROFILE_FIELDS, &pctx)?;
+    // The embedded wizard document names the loader
+    // format under both revisions: its freeze covers
+    // those bytes, and ache's loader is
+    // `ble-device-profile/1` regardless of the
+    // envelope revision that carried the document
+    // here.
     let profile_format = req_str(profile, "format", &pctx)?;
     if profile_format != DEVICE_PROFILE_FORMAT {
         return Err(BdrError::field(format!(
@@ -4689,8 +4842,8 @@ fn validate_device_profile_instance(document: &Value) -> BdrResult<()> {
             DEVICE_PROFILE_ANCHOR_KINDS.join(", ")
         )));
     }
-    validate_device_profile_channels(profile, &pctx)?;
-    validate_device_profile_enrolment(profile, &pctx)?;
+    validate_device_profile_channels(profile, &pctx, rev)?;
+    validate_device_profile_enrolment(profile, &pctx, rev)?;
     Ok(())
 }
 
@@ -4704,6 +4857,7 @@ fn validate_device_profile_instance(document: &Value) -> BdrResult<()> {
 fn validate_device_profile_channels(
     profile: &Map<String, Value>,
     pctx: &str,
+    rev: DeviceProfileRev,
 ) -> BdrResult<()> {
     let channels = req_arr(profile, "channels", pctx)?;
     let mut names: Vec<String> = Vec::new();
@@ -4712,7 +4866,27 @@ fn validate_device_profile_channels(
         let channel = channel
             .as_object()
             .ok_or_else(|| BdrError::field(format!("{cctx}: must be an object")))?;
-        exact_fields(channel, &DEVICE_PROFILE_CHANNEL_FIELDS, &cctx)?;
+        if rev.admits_a1_shapes() {
+            // The revision's channel field law: the
+            // first revision's thirteen fields, plus
+            // the one optional field only the revision
+            // admits (`derived`). A channel without
+            // `derived` is a first-revision channel,
+            // admitted whole — the revision refuses
+            // nothing the first revision admitted.
+            let mut allowed: Vec<&str> = DEVICE_PROFILE_CHANNEL_FIELDS.to_vec();
+            allowed.push("derived");
+            fields_within(channel, &allowed, &cctx)?;
+            for field in DEVICE_PROFILE_CHANNEL_FIELDS {
+                if !channel.contains_key(field) {
+                    return Err(BdrError::field(format!(
+                        "{cctx}: missing field `{field}`"
+                    )));
+                }
+            }
+        } else {
+            exact_fields(channel, &DEVICE_PROFILE_CHANNEL_FIELDS, &cctx)?;
+        }
         let name = req_str(channel, "name", &cctx)?;
         if names.iter().any(|n| n == name) {
             return Err(BdrError::field(format!(
@@ -4782,16 +4956,34 @@ fn validate_device_profile_channels(
             )));
         }
         let stop = req_obj(channel, "stop", &cctx)?;
-        exact_fields(stop, &["evidence", "verified"], &format!("{cctx}.stop"))?;
-        if !stop
-            .get("verified")
-            .is_some_and(Value::is_boolean)
-        {
+        let sctx = format!("{cctx}.stop");
+        if rev.admits_a1_shapes() {
+            // The revision's stop field law: the
+            // first revision's pair, plus the one
+            // optional field only the revision admits
+            // (`via`).
+            let mut allowed: Vec<&str> = vec!["evidence", "verified"];
+            allowed.push("via");
+            fields_within(stop, &allowed, &sctx)?;
+            for field in ["evidence", "verified"] {
+                if !stop.contains_key(field) {
+                    return Err(BdrError::field(format!(
+                        "{sctx}: missing field `{field}`"
+                    )));
+                }
+            }
+        } else {
+            exact_fields(stop, &["evidence", "verified"], &sctx)?;
+        }
+        if !stop.get("verified").is_some_and(Value::is_boolean) {
             return Err(BdrError::field(format!(
-                "{cctx}.stop: `verified` must be a boolean"
+                "{sctx}: `verified` must be a boolean"
             )));
         }
-        req_str(stop, "evidence", &format!("{cctx}.stop"))?;
+        req_str(stop, "evidence", &sctx)?;
+        if rev.admits_a1_shapes() {
+            validate_device_profile_stop_via(channel, stop, &cctx)?;
+        }
         let hold = req_str(channel, "hold_behaviour", &cctx)?;
         if !DEVICE_PROFILE_HOLD_BEHAVIOURS.contains(&hold) {
             return Err(BdrError::field(format!(
@@ -4806,6 +4998,184 @@ fn validate_device_profile_channels(
             )));
         }
     }
+    if rev.admits_a1_shapes() {
+        validate_device_profile_derived(profile, pctx)?;
+    }
+    Ok(())
+}
+
+/// A stop's `via` block (the revision's law): the
+/// documented combined stop the channel's halt is
+/// exercised through. The wizard records a `via` only
+/// on a stop it verified through that characteristic,
+/// and the characteristic is by construction another
+/// one than the channel's own — a `via` naming the
+/// channel's own characteristic is not a combined
+/// stop, and an unverified stop carries no `via`.
+fn validate_device_profile_stop_via(
+    channel: &Map<String, Value>,
+    stop: &Map<String, Value>,
+    cctx: &str,
+) -> BdrResult<()> {
+    let via_value = match stop.get("via") {
+        None => return Ok(()),
+        Some(value) => value,
+    };
+    let sctx = format!("{cctx}.stop");
+    let via = via_value.as_object().ok_or_else(|| {
+        BdrError::field(format!("{sctx}.via: must be an object"))
+    })?;
+    exact_fields(via, &DEVICE_PROFILE_VIA_FIELDS, &format!("{sctx}.via"))?;
+    let kind = req_str(via, "kind", &format!("{sctx}.via"))?;
+    if kind != DEVICE_PROFILE_VIA_KIND {
+        return Err(BdrError::field(format!(
+            "{sctx}.via: unknown via kind `{kind}` (the wizard produces `{DEVICE_PROFILE_VIA_KIND}` only)"
+        )));
+    }
+    let char_uuid = req_str(via, "char_uuid", &format!("{sctx}.via"))?;
+    let own_char = req_str(channel, "char_uuid", cctx)?;
+    if char_uuid == own_char {
+        return Err(BdrError::field(format!(
+            "{sctx}.via: `char_uuid` names the channel's own characteristic — a combined stop is exercised on another characteristic"
+        )));
+    }
+    let bytes_hex = req_str(via, "bytes_hex", &format!("{sctx}.via"))?;
+    if bytes_hex.is_empty()
+        || bytes_hex.len() % 2 != 0
+        || !bytes_hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(BdrError::field(format!(
+            "{sctx}.via: `bytes_hex` must be a non-empty even-length hex string"
+        )));
+    }
+    if stop.get("verified").and_then(Value::as_bool) != Some(true) {
+        return Err(BdrError::field(format!(
+            "{sctx}: a stop carrying a `via` must be verified — the wizard records a combined stop only where it exercised and verified the halt"
+        )));
+    }
+    Ok(())
+}
+
+/// The derived channels (the revision's law, second
+/// pass — the law is relational within the
+/// document): a derivation names its base channel in
+/// the same profile, the wizard's own refusals
+/// restated. The base must be enrolled with a
+/// verified stop (a derivation over an unverified
+/// base was refused at enrolment and may not enrol
+/// here); the derived channel's stop is the base's
+/// verified stop, so it is verified itself; its
+/// parameters sit inside the base's unified range
+/// (centre ± span within 0..=base unified_max — the
+/// wizard's out-of-range refusal); and it drives the
+/// base's own characteristic — same service and
+/// characteristic UUIDs and the same unified range,
+/// the fields the wizard copies from the base when
+/// it constructs the channel. A derived channel
+/// enrols as a derived channel: carried, its
+/// derivation visible in the document, never
+/// laundered into a plain channel (ache's runtime
+/// refuses it at execution by name).
+fn validate_device_profile_derived(
+    profile: &Map<String, Value>,
+    pctx: &str,
+) -> BdrResult<()> {
+    let channels = req_arr(profile, "channels", pctx)?;
+    let mut by_name: Vec<(&str, &Map<String, Value>)> = Vec::new();
+    for channel in channels {
+        let channel = channel
+            .as_object()
+            .expect("channels checked objects in the first pass");
+        by_name.push((
+            channel
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            channel,
+        ));
+    }
+    for (i, channel) in channels.iter().enumerate() {
+        let channel = channel
+            .as_object()
+            .expect("channels checked objects in the first pass");
+        let derived_value = match channel.get("derived") {
+            None => continue,
+            Some(value) => value,
+        };
+        let cctx = format!("{pctx}.channels[{i}]");
+        let dctx = format!("{cctx}.derived");
+        let derived = derived_value.as_object().ok_or_else(|| {
+            BdrError::field(format!("{dctx}: must be an object"))
+        })?;
+        exact_fields(derived, &DEVICE_PROFILE_DERIVED_FIELDS, &dctx)?;
+        let from = req_str(derived, "from_channel", &dctx)?;
+        let name = channel
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if from == name {
+            return Err(BdrError::field(format!(
+                "{dctx}: `from_channel` names the channel itself"
+            )));
+        }
+        let base = by_name
+            .iter()
+            .find(|(n, _)| *n == from)
+            .map(|(_, c)| *c)
+            .ok_or_else(|| {
+                BdrError::field(format!(
+                    "{dctx}: `from_channel` names `{from}`, which is not a channel of this profile"
+                ))
+            })?;
+        let base_stop = req_obj(base, "stop", &cctx)?;
+        if base_stop.get("verified").and_then(Value::as_bool) != Some(true) {
+            return Err(BdrError::field(format!(
+                "{dctx}: base channel `{from}` carries no verified stop — a derivation over an unverified base is refused (derived_channel_refused_stop_unverified)"
+            )));
+        }
+        let stop = req_obj(channel, "stop", &cctx)?;
+        if stop.get("verified").and_then(Value::as_bool) != Some(true) {
+            return Err(BdrError::field(format!(
+                "{cctx}.stop: a derived channel's stop is its base channel's verified stop — `verified` must be true"
+            )));
+        }
+        let centre = haptic_pattern_int(derived, "centre", true, 0, &dctx)?;
+        let span = haptic_pattern_int(derived, "span", true, 0, &dctx)?;
+        let base_max = haptic_pattern_int(base, "unified_max", true, 0, &dctx)?;
+        let in_range = span <= centre
+            && centre
+                .checked_add(span)
+                .is_some_and(|hi| hi <= base_max);
+        if !in_range {
+            return Err(BdrError::field(format!(
+                "{dctx}: parameters out of range — centre {centre} ± span {span} leaves the base channel's unified range 0..={base_max} (derived_channel_refused_parameters_out_of_range)"
+            )));
+        }
+        let bounds = derived
+            .get("rate_bounds_ms")
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                BdrError::field(format!("{dctx}: `rate_bounds_ms` must be an array"))
+            })?;
+        if bounds.len() != 2 || bounds.iter().any(|b| b.as_u64().is_none()) {
+            return Err(BdrError::field(format!(
+                "{dctx}: `rate_bounds_ms` must be a pair of non-negative integers [min, max]"
+            )));
+        }
+        // The derived channel drives the base's own
+        // characteristic: the wizard constructs it
+        // over the base's encoding, copying the
+        // service, the characteristic and the unified
+        // range. A derivation pointing anywhere else
+        // is not the artefact the wizard froze.
+        for field in ["service_uuid", "char_uuid", "unified_max"] {
+            if channel.get(field) != base.get(field) {
+                return Err(BdrError::field(format!(
+                    "{cctx}: a derived channel shares its base channel's `{field}` — the derivation drives the base's own characteristic"
+                )));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -4818,6 +5188,7 @@ fn validate_device_profile_channels(
 fn validate_device_profile_enrolment(
     profile: &Map<String, Value>,
     pctx: &str,
+    rev: DeviceProfileRev,
 ) -> BdrResult<()> {
     let enrolment = req_obj(profile, "enrolment", pctx)?;
     let ectx = format!("{pctx}.enrolment");
@@ -4860,14 +5231,68 @@ fn validate_device_profile_enrolment(
         haptic_pattern_int(entry, "order", true, 0, &rctx)?;
         haptic_pattern_int(entry, "tier", true, 0, &rctx)?;
     }
+    // The revision's step law is relational in one
+    // place: a step's `channel` names a channel of
+    // this profile, and a combined-stop step's
+    // `stop_char_uuid` is the stop characteristic the
+    // named channel's recorded `via` names. The map
+    // is built once, under the revision only.
+    let step_channel_vias: Vec<(String, Option<String>)> = if rev.admits_a1_shapes() {
+        match profile.get("channels").and_then(Value::as_array) {
+            Some(channels) => channels
+                .iter()
+                .filter_map(|c| {
+                    let c = c.as_object()?;
+                    let name = c.get("name")?.as_str()?.to_string();
+                    let via = c
+                        .get("stop")
+                        .and_then(|s| s.get("via"))
+                        .and_then(|v| v.get("char_uuid"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    Some((name, via))
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
     let steps = req_arr(enrolment, "steps", &ectx)?;
     for (i, step) in steps.iter().enumerate() {
         let sctx = format!("{ectx}.steps[{i}]");
         let step = step
             .as_object()
             .ok_or_else(|| BdrError::field(format!("{sctx}: must be an object")))?;
-        exact_fields(step, &DEVICE_PROFILE_STEP_FIELDS, &sctx)?;
+        if rev.admits_a1_shapes() {
+            // The revision's step field law: the
+            // first revision's twelve fields, plus
+            // the two only the revision admits, with
+            // the nine core fields required — an A1
+            // step omits the reply-evidence fields it
+            // cannot claim, and a first-revision step
+            // (all twelve) is admitted whole.
+            let mut allowed: Vec<&str> = DEVICE_PROFILE_STEP_FIELDS.to_vec();
+            allowed.extend(DEVICE_PROFILE_STEP_A1_FIELDS);
+            fields_within(step, &allowed, &sctx)?;
+            for field in DEVICE_PROFILE_STEP_CORE_FIELDS {
+                if !step.contains_key(field) {
+                    return Err(BdrError::field(format!(
+                        "{sctx}: missing field `{field}`"
+                    )));
+                }
+            }
+        } else {
+            exact_fields(step, &DEVICE_PROFILE_STEP_FIELDS, &sctx)?;
+        }
         for field in ["attested_stopped", "attested_vibrated", "stop_verified"] {
+            if rev.admits_a1_shapes() && !step.contains_key(field) {
+                // An A1 step omits the reply-evidence
+                // fields it cannot claim; the core
+                // booleans are required above, so only
+                // `attested_vibrated` can be absent.
+                continue;
+            }
             if !step.get(field).is_some_and(Value::is_boolean) {
                 return Err(BdrError::field(format!(
                     "{sctx}: `{field}` must be a boolean"
@@ -4880,14 +5305,12 @@ fn validate_device_profile_enrolment(
         req_str(step, "evidence", &sctx)?;
         req_str(step, "phase", &sctx)?;
         haptic_pattern_int(step, "level", true, 0, &sctx)?;
-        str_arr_maybe_empty(
-            step.get("level_replies").expect("field present"),
-            &format!("{sctx}.level_replies"),
-        )?;
-        str_arr_maybe_empty(
-            step.get("stop_replies").expect("field present"),
-            &format!("{sctx}.stop_replies"),
-        )?;
+        if let Some(replies) = step.get("level_replies") {
+            str_arr_maybe_empty(replies, &format!("{sctx}.level_replies"))?;
+        }
+        if let Some(replies) = step.get("stop_replies") {
+            str_arr_maybe_empty(replies, &format!("{sctx}.stop_replies"))?;
+        }
         match step.get("readback") {
             Some(Value::Null) | None => {}
             Some(value) if value.as_u64().is_some() => {}
@@ -4897,6 +5320,70 @@ fn validate_device_profile_enrolment(
                 )));
             }
         }
+        if rev.admits_a1_shapes() {
+            validate_device_profile_step_a1(step, &sctx, &step_channel_vias)?;
+        }
+    }
+    Ok(())
+}
+
+/// A step's A1 fields (the revision's law): the
+/// combined-stop and oscillation passes record the
+/// channel the step exercised — the channel under
+/// test, or the derived channel's base — and a
+/// combined-stop step records the stop characteristic
+/// it exercised the halt through. The channel named
+/// must be a channel of this profile, and where the
+/// named channel carries a recorded combined stop
+/// (a stop `via`), the step's stop characteristic is
+/// that same characteristic: the step is the evidence
+/// the `via` rests on, and the two may not disagree.
+fn validate_device_profile_step_a1(
+    step: &Map<String, Value>,
+    sctx: &str,
+    channel_vias: &[(String, Option<String>)],
+) -> BdrResult<()> {
+    let phase = step
+        .get("phase")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let channel = match step.get("channel") {
+        Some(_) => Some(req_str(step, "channel", sctx)?),
+        None => None,
+    };
+    if matches!(phase, "combined_stop" | "oscillation") && channel.is_none() {
+        return Err(BdrError::field(format!(
+            "{sctx}: `channel` is required on a `{phase}` step — the wizard records the channel the step exercised"
+        )));
+    }
+    let named_via = match &channel {
+        Some(name) => {
+            let entry = channel_vias
+                .iter()
+                .find(|(n, _)| n == name)
+                .ok_or_else(|| {
+                    BdrError::field(format!(
+                        "{sctx}: `channel` names `{name}`, which is not a channel of this profile"
+                    ))
+                })?;
+            entry.1.as_deref()
+        }
+        None => None,
+    };
+    if step.contains_key("stop_char_uuid") {
+        let stop_char = req_str(step, "stop_char_uuid", sctx)?;
+        if phase == "combined_stop"
+            && let Some(via_char) = named_via
+            && stop_char != via_char
+        {
+            return Err(BdrError::field(format!(
+                "{sctx}: `stop_char_uuid` names a different stop characteristic than the channel's recorded combined stop (`via`)"
+            )));
+        }
+    } else if phase == "combined_stop" {
+        return Err(BdrError::field(format!(
+            "{sctx}: `stop_char_uuid` is required on a `combined_stop` step — the wizard records the stop characteristic the halt was exercised through"
+        )));
     }
     Ok(())
 }
@@ -4928,6 +5415,7 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "haptic-template/1" => validate_haptic(document)?,
         "ache-game-declaration/1" => validate_game_declaration(document)?,
         "ble-device-profile/1" => validate_device_profile(document)?,
+        "ble-device-profile/2" => validate_device_profile_v2(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"
