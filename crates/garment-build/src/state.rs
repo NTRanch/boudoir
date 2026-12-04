@@ -59,6 +59,13 @@ pub struct StateRequest {
     /// The template's material (slot, style) pairs, for
     /// resolving the wet response per slot (S4).
     pub wet_slots: Vec<(String, String)>,
+    /// The tear request, when the build tears (S5): a
+    /// declared tear id and its extent. Extent 0 (or no
+    /// request) leaves the build untorn, byte for byte.
+    pub tear: Option<crate::tear::TearRequest>,
+    /// The base template's freeze — the fray hash's
+    /// template input and the tear stamp's pin (S5).
+    pub template_freeze: String,
 }
 
 /// The wet arm of a state build's outcome (S4): the
@@ -84,6 +91,9 @@ pub struct StateBuildOutcome {
     /// The wet outcome, present when the build named the
     /// Wet channel with a nonzero amount (S4).
     pub wet: Option<WetBuildOutcome>,
+    /// The tear outcome, present when the build tore at
+    /// extent > 0 (S5).
+    pub tear: Option<crate::tear::TearBuildOutcome>,
 }
 
 /// The `smooth` falloff weight of one panel-space point
@@ -809,6 +819,7 @@ pub fn report_section(
     emitted: &[String],
     census_rows: &[Value],
     wet: Option<&WetBuildOutcome>,
+    tear: Option<&crate::tear::TearBuildOutcome>,
 ) -> Value {
     let channels: Vec<Value> = req
         .anatomy
@@ -856,6 +867,24 @@ pub fn report_section(
                 "translucency": slot.translucency,
             })).collect::<Vec<_>>(),
             "factors": factors,
+        });
+    }
+    if let Some(tear) = tear {
+        let decl = req.anatomy.tears.iter().find(|t| t.id == tear.id);
+        section["tear"] = json!({
+            "id": tear.id,
+            "panel": tear.panel,
+            "extent": tear.extent,
+            "lip_lift_m": decl.map(|d| d.lip_lift_m),
+            "fray_m": decl.map(|d| d.fray_m),
+            "separated_vertices": tear.measures.separated_vertices,
+            "separated_arc_m": tear.measures.separated_arc_m,
+            "max_separation_m": tear.measures.max_separation_m,
+            "worst_separation_err_m": tear.measures.worst_separation_err_m,
+            "max_fray_m": tear.measures.max_fray_m,
+            "void_samples": tear.measures.void_samples,
+            "void_covered": tear.measures.void_covered,
+            "appended_vertices": tear.appended.len(),
         });
     }
     section

@@ -70,6 +70,7 @@ pub mod instance;
 pub mod mesh;
 pub mod offbuild;
 pub mod state;
+pub mod tear;
 pub mod template;
 pub mod wet;
 

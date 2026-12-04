@@ -513,6 +513,11 @@ pub fn build(
             ));
         }
     }
+    // The garment's own skin arrays: the tear stage (S5)
+    // appends lip copies after transfer, extending these
+    // by copying each copy's source vertex row.
+    let mut garment_joints = transferred.joints;
+    let mut garment_weights = transferred.weights;
 
     // ---- Seam gaps on the lofted mesh ----
     let mut seam_measurements: Vec<(String, String, String, String, f64)> = Vec::new();
@@ -597,7 +602,7 @@ pub fn build(
     } else {
         None
     };
-    let shared_uvs: Option<Vec<[f32; 2]>> = panel_uvs
+    let mut shared_uvs: Option<Vec<[f32; 2]>> = panel_uvs
         .as_ref()
         .map(|pu| shared_uv_array(pu, &panel_geoms, &vert_home));
     // Tangents ride on the material set (bar G3): they are
@@ -608,7 +613,7 @@ pub fn build(
             .iter()
             .any(|s| doc.style(s).is_some_and(|ms| ms.normal.is_some()))
     });
-    let panel_tangents = if tangents_wanted && panel_uvs.is_some() {
+    let mut panel_tangents = if tangents_wanted && panel_uvs.is_some() {
         Some(compute_panel_tangents(
             &panel_geoms,
             &verts,
@@ -618,7 +623,7 @@ pub fn build(
     } else {
         None
     };
-    let shared_tangents: Option<Vec<[f32; 4]>> = panel_tangents
+    let mut shared_tangents: Option<Vec<[f32; 4]>> = panel_tangents
         .as_ref()
         .map(|pt| shared_tangent_array(pt, &vert_home, &normals));
 
@@ -637,7 +642,104 @@ pub fn build(
     if let Some(req) = &options.state {
         crate::state::validate_amounts(&req.anatomy, &req.amounts)?;
         let layout = panel_uv_layout(&draft, &panel_geoms, &verts);
-        let uv_maps = panel_frac_maps(&layout, &panel_geoms);
+        let mut uv_maps = panel_frac_maps(&layout, &panel_geoms);
+        // ---- TEAR (garment state-effects S5): the
+        // deterministic split construction (crate::tear).
+        // Topological, so it runs before the morph fields:
+        // it rewrites the torn panel's index list and
+        // appends the lip copies to the welded vertex set;
+        // every per-vertex array (homes, skin weights, the
+        // shared UV/tangent arrays) is extended by copying
+        // the source vertex's entries, and normals are
+        // recomputed on the torn set. Extent 0 does not
+        // run the stage at all — the build is the untorn
+        // build byte for byte. The worn clearance gate
+        // above ran on the untorn set by design: torn lips
+        // gate on the torn-state census below and the tear
+        // construction gates in crate::tear, not on the
+        // worn bar (DESIGN §6 rule 3).
+        let mut tear_outcome: Option<crate::tear::TearBuildOutcome> = None;
+        if let Some(treq) = &req.tear {
+            let decl = crate::tear::validate_tear(&req.anatomy, treq)?.clone();
+            if treq.extent > 0.0 {
+                let pi = draft
+                    .panels
+                    .iter()
+                    .position(|p| p.name == decl.panel)
+                    .ok_or_else(|| {
+                        GwbError::new(
+                            "GTM-STATE-PANEL",
+                            format!(
+                                "tear `{}` names panel `{}`, which the garment \
+                                 does not declare",
+                                decl.id, decl.panel
+                            ),
+                        )
+                    })?;
+                let order: Vec<usize> = {
+                    let mut o: Vec<usize> =
+                        panel_geoms[pi].indices.iter().map(|&i| i as usize).collect();
+                    o.sort_unstable();
+                    o.dedup();
+                    o
+                };
+                let outcome = crate::tear::apply_tear(
+                    &decl,
+                    treq.extent,
+                    &req.template_freeze,
+                    &mut verts,
+                    &normals,
+                    &mut panel_geoms[pi].indices,
+                    &order,
+                    &uv_maps[pi],
+                )?;
+                // The torn-state construction gates refuse
+                // the build by name (DESIGN §6 rule 3).
+                if let Some(&(code, ref detail)) =
+                    crate::tear::judge_tear(&decl, treq.extent, &outcome.measures).first()
+                {
+                    return Err(GwbError::new(code, detail.clone()));
+                }
+                // Extend every per-vertex array by copying
+                // each appended vertex's source entries.
+                for av in &outcome.appended {
+                    let (new_idx, src_idx) = (av.new_idx, av.src_idx);
+                    debug_assert_eq!(new_idx, vert_home.len());
+                    vert_home.push(vert_home[src_idx]);
+                    garment_joints.push(garment_joints[src_idx]);
+                    garment_weights.push(garment_weights[src_idx]);
+                    if let Some(uvs) = shared_uvs.as_mut() {
+                        let uv = uvs[src_idx];
+                        uvs.push(uv);
+                    }
+                    if let Some(tans) = shared_tangents.as_mut() {
+                        let tan = tans[src_idx];
+                        tans.push(tan);
+                    }
+                    uv_maps[pi].insert(new_idx, av.frac);
+                }
+                // Normals on the torn set (the loft's own
+                // recompute; zero normals at degenerate
+                // neighbourhoods inherit the source's).
+                let torn_normals = compute_normals(&verts, &panel_geoms);
+                normals = torn_normals;
+                for av in &outcome.appended {
+                    if normals[av.new_idx].iter().all(|v| *v == 0.0) {
+                        let src_normal = normals[av.src_idx];
+                        normals[av.new_idx] = src_normal;
+                    }
+                }
+                if panel_tangents.is_some() {
+                    panel_tangents = Some(compute_panel_tangents(
+                        &panel_geoms,
+                        &verts,
+                        &normals,
+                        panel_uvs.as_ref().expect("tangents imply UVs"),
+                    ));
+                }
+                tear_outcome = Some(outcome);
+            }
+        }
         let mut unit_fields: Vec<(String, Vec<[f32; 3]>)> = Vec::new();
         for decl in &req.anatomy.displacements {
             let pi = draft
@@ -794,6 +896,7 @@ pub fn build(
             emitted_channels: emitted,
             census_rows: verdict.rows,
             wet: wet_outcome,
+            tear: tear_outcome,
         });
     }
     let expected_morph_names: Vec<String> = state_morphs
@@ -808,6 +911,25 @@ pub fn build(
         .as_ref()
         .and_then(|outcome| outcome.wet.as_ref())
         .map(|wet| crate::wet::stamp_json(wet.amount, &wet.slots));
+    // The tear stamp the GLB carries (S5): the construction
+    // record, identical in both assembly passes like the
+    // wet stamp.
+    let tear_stamp = state_outcome
+        .as_ref()
+        .and_then(|outcome| outcome.tear.as_ref())
+        .map(|tear| {
+            let req = options
+                .state
+                .as_ref()
+                .expect("a tear outcome implies a state request");
+            let decl = req
+                .anatomy
+                .tears
+                .iter()
+                .find(|t| t.id == tear.id)
+                .expect("the tear outcome traces to a declaration");
+            crate::tear::stamp_json(tear, decl, &req.template_freeze)
+        });
 
     // ---- GLB assembly ----
     let glb = assemble_glb(
@@ -817,8 +939,8 @@ pub fn build(
         &materials,
         &verts,
         &normals,
-        &transferred.joints,
-        &transferred.weights,
+        &garment_joints,
+        &garment_weights,
         shared_uvs.as_deref(),
         shared_tangents.as_deref(),
         panel_uvs.as_deref(),
@@ -832,6 +954,7 @@ pub fn build(
         None, // report freeze filled below via placeholder pass
         state_morphs.as_deref(),
         wet_stamp.as_ref(),
+        tear_stamp.as_ref(),
     )?;
 
     // ---- CENSUS of the assembled GLB ----
@@ -868,12 +991,14 @@ pub fn build(
         panel_tangents.is_some(),
     );
     if let (Some(req), Some(outcome)) = (&options.state, &state_outcome) {
-        if !outcome.emitted_channels.is_empty() || outcome.wet.is_some() {
+        if !outcome.emitted_channels.is_empty() || outcome.wet.is_some() || outcome.tear.is_some()
+        {
             report["state"] = crate::state::report_section(
                 req,
                 &outcome.emitted_channels,
                 &outcome.census_rows,
                 outcome.wet.as_ref(),
+                outcome.tear.as_ref(),
             );
         }
     }
@@ -889,8 +1014,8 @@ pub fn build(
         &materials,
         &verts,
         &normals,
-        &transferred.joints,
-        &transferred.weights,
+        &garment_joints,
+        &garment_weights,
         shared_uvs.as_deref(),
         shared_tangents.as_deref(),
         panel_uvs.as_deref(),
@@ -904,6 +1029,7 @@ pub fn build(
         Some(&report_freeze),
         state_morphs.as_deref(),
         wet_stamp.as_ref(),
+        tear_stamp.as_ref(),
     )?;
     let census2 = census_glb(
         &glb,
@@ -3294,6 +3420,7 @@ fn assemble_glb(
     report_freeze: Option<&str>,
     morphs: Option<&[(String, Vec<[f32; 3]>)]>,
     wet_stamp: Option<&Value>,
+    tear_stamp: Option<&Value>,
 ) -> GwbResult<Vec<u8>> {
     // ---- Material resolution (AUTHORING-SPEC §4 change
     // 5): with a materials document, a style exports its
@@ -3567,6 +3694,9 @@ fn assemble_glb(
     }
     if let Some(stamp) = wet_stamp {
         extras.insert("wet".into(), stamp.clone());
+    }
+    if let Some(stamp) = tear_stamp {
+        extras.insert("tear".into(), stamp.clone());
     }
     let mut doc = json!({
         "asset": {"version": "2.0", "generator": "torogao-garment-build/0.1.0"},

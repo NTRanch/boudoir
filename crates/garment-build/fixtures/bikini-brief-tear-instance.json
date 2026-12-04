@@ -1,0 +1,77 @@
+{
+ "base_template": {
+  "format": "garment-template/2",
+  "id": "bikini-brief",
+  "sha256": "905f5f103c8b1869bfc3c25147a5217354b15c9136e7d25b23708149c46b32af"
+ },
+ "body": {
+  "id": "seed-body-generic",
+  "sha256": "9f43d34a4d0e383cae656c8786794588f8e25caf96d36d81b1a4ca2d0deb6a54"
+ },
+ "format": "garment-instance/1",
+ "id": "bikini-brief-tear-instance",
+ "provenance": {
+  "date": "2026-12-03",
+  "record": "garment-state-effects-20261203/S5-RECORD.md",
+  "source_workflow": "garment-state-effects S5 (tearing): fixture derived from bikini-brief-instance-2 + the tear_front_slash declaration; torn table authored from the S5 torn-build census. Torogao-side content: crate fixture only, enrols in no catalogue"
+ },
+ "rest_state": {
+  "channels": {
+   "Grm_FrontPanel_AsideR": 0.0
+  },
+  "state": "worn"
+ },
+ "states": [
+  {
+   "state": "worn",
+   "table": [
+    {
+     "depth_m": [
+      -0.03,
+      -0.024
+     ],
+     "expect": "contact",
+     "negatives": "nonzero",
+     "panel": "front_panel",
+     "shell": "Torso"
+    },
+    {
+     "depth_m": [
+      -0.03,
+      -0.024
+     ],
+     "expect": "contact",
+     "negatives": "nonzero",
+     "panel": "back_panel",
+     "shell": "Torso"
+    }
+   ]
+  },
+  {
+   "state": "displaced",
+   "table": [
+    {
+     "depth_m": [
+      -0.032,
+      -0.024
+     ],
+     "expect": "contact",
+     "negatives": "nonzero",
+     "panel": "front_panel",
+     "shell": "Torso"
+    },
+    {
+     "depth_m": [
+      -0.032,
+      -0.024
+     ],
+     "expect": "contact",
+     "negatives": "nonzero",
+     "panel": "back_panel",
+     "shell": "Torso"
+    }
+   ]
+  }
+ ],
+ "version": 2
+}
