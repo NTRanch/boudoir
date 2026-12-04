@@ -194,6 +194,144 @@ format (a sheen/specular response on skin slots; sweat
 does not darken albedo the way water darkens fabric).
 The mechanics are shared; the vocabulary is per-surface.
 
+## Clothing tears — construction and the torn-state gates (state-effects S5, 2026-12-03)
+
+The `tears` declared in a template's state anatomy (S1:
+each `{id, panel, line, lip_lift_m, fray_m}`, line of
+2–64 panel-fraction points, `lip_lift_m` ∈ (0, 0.05],
+`fray_m` ∈ [0, 0.02]) are constructed from S5 by
+`garment-build build --tear <id> [--extent <e>]`,
+e ∈ [0, 1] (default 1). Extent is a build parameter in
+v1, not a don state and not a channel: the build stamps
+it into the artefact and the fit report, and torn
+builds are judged under the instance's `displaced`
+state table (the don vocabulary is closed; a dedicated
+torn table slot is a follow-on format question).
+
+Construction law (deterministic; a torn build is a pure
+function of template freeze, tear id, and extent):
+
+- The tear line is resampled onto the panel by cutting
+  faces segment by segment in panel-fraction space.
+  Each segment's chord through a triangle is explicit
+  (two edge crossings, a crossing plus an interior
+  endpoint, or both endpoints interior), so the spine —
+  the chain of panel vertices on the line — is
+  two-sided by construction: every spine vertex carries
+  faces on both sides. Cut vertices are cached per
+  (edge, cut fraction), keeping the cut surface
+  watertight along the line before duplication. Where
+  the loft wraps, panel u is periodic: cutting works in
+  a per-triangle unwrapped chart, engaged only for
+  triangles whose raw u-span exceeds half the domain.
+- At extent e, spine vertices with arc fraction s ≤ e
+  are duplicated per face side. The copies are offset
+  along the panel normal by ±`lip_lift_m` ·
+  profile(s)/2, with the fixed profile
+  profile(s) = sin(π·s) over the line's own arc
+  fraction — zero at both ends of the line, peak at its
+  midpoint, and independent of e, so separated-prefix
+  length and lip separation are non-decreasing in e by
+  set inclusion on the discrete spine. (An
+  extent-renormalised profile oscillates against the
+  grid; DESIGN §3.4's "peak at the separation tip"
+  cannot also vanish at that same endpoint, so the
+  peak sits at the line's midpoint.)
+- Fray: each lip copy is offset within the surface,
+  perpendicular to the spine direction, sign alternating
+  with chain position, magnitude `fray_m` · (0.5 +
+  0.5·h), where h is a splitmix64 hash of (template
+  freeze, tear id, source vertex index) mapped to
+  [0, 1). The offset is identical for both copies of a
+  vertex, so fray never enters the separation measure.
+  No RNG anywhere in the construction.
+- Extent 0 runs no tear stage at all: the build is
+  byte-identical to the untorn build.
+- The tear stage runs after the worn clearance gate:
+  torn lips gate on the torn census and the TEAR gates
+  below (DESIGN §6 rule 3), not on the worn bar.
+
+Stamp: GLB `extras.garment-build.tear`:
+`{id, panel, extent, template_freeze, lip_lift_m,
+fray_m, spine: [{s, a, b}]}` where `a`/`b` are the two
+lips' UNFRAYED positions at each spine vertex. The fit
+report's state section carries the same tear plus its
+measured census.
+
+Check-side torn-state gates (`garment-build check
+--state <torn table state> --tear <id> --extent <e>`
+restating the build): stamp/request skew refuses
+`GWB-CHECK-TEAR-DECL` (no stamp for a named tear, id or
+extent mismatch, template-freeze mismatch, a stamp tear
+the template does not declare, panel/scalar mismatch).
+The census then measures the artefact against the
+declaration:
+
+- Lip identification is a pair decision, not two
+  independent nearest searches: both copies of a vertex
+  carry the same fray vector, so the true pair's
+  separation equals the declared profile value to float
+  precision and its midpoint lies within `fray_m` of
+  the spine position. Candidate pairs (vertices within
+  `fray_m` + 0.5 mm of each unfrayed lip position) are
+  scored on those two facts, separation error dominant.
+  At the line's ends the profile vanishes and the two
+  copies coincide in position; they are still two
+  vertex entries, and the search treats them so.
+- `GWB-CHECK-TEAR-SEPARATION`: measured lip separation
+  vs `lip_lift_m` · profile(s) at every spine vertex;
+  bar = profile ± (`fray_m` + 0.5 mm).
+- `GWB-CHECK-TEAR-FRAY`: the fray census reads each
+  winning copy's offset projected onto the
+  construction's fray axis — cross(lip normal, spine
+  tangent) — inside `fray_m` (+1 µm float epsilon).
+  The projection is the measure, not a tolerance:
+  pair-substitution error lives along the tangent
+  (chain spacing) and the normal (profile slope), both
+  orthogonal to the fray axis, and read 85 µm over band
+  unprojected on a legitimate `fray_m` = 0.002 build.
+- `GWB-CHECK-STATE-VOID` (the G4-S void family): at a
+  well-open spine vertex (profile ≥ 1/2), no panel
+  triangle still incident to the vertex's untorn
+  position may span the slit midpoint, and a spine
+  vertex with no lip pair at all counts covered.
+  Incidence, not bare distance: strip refinement leaves
+  T-junction vertices on neighbouring facets' interiors,
+  so an unrelated facet can pass through a midpoint on
+  the same sheet.
+- Build-side refusals: naming an undeclared tear id is
+  `GTM-STATE-TEAR`; extent outside [0, 1] is
+  `GTM-BOUND`; the builder also refuses a torn build
+  whose own census fails the TEAR bars above.
+
+Fixtures of record: `prima-blouse-tear.json` (the cured
+blouse pattern + tear `tear_front`, freeze
+13cdbb8ce153bcf9d3d67228b0206262bb15024940bb0ffe28654475ae6906ca)
+with `prima-blouse-tear-instance.json` (freeze
+01cdf0beae35553289cae5a29465af12f600cd907f10d336846e3fb9cfbdd507);
+`bikini-brief-tear.json` (torogao-side content, crate
+fixture only — enrols in no catalogue; tear
+`tear_front_slash`, freeze
+905f5f103c8b1869bfc3c25147a5217354b15c9136e7d25b23708149c46b32af)
+with `bikini-brief-tear-instance.json` (freeze
+2ba1da874bdbcb4e2b6ddbfad17ee62c9ff1439ba6aa9e782fcbc2ab332c8be3). Torn tables are authored from
+the torn builds' measured censuses, never invented.
+
+Test vectors (extent 1.0, displaced): brief `tear_front_slash` — separated 131 spine
+vertices, max separation 0.005000 m (err 0.000003 m),
+max fray 0.000996 m, void 0/68, GLB sha256
+f5bf711293beae2ddfe63f45b641656c8939e78e6ea6bd457b7734e6b776471a;
+blouse `tear_front` — separated 295 spine vertices,
+max separation 0.003999 m (err 0.000194 m), max fray
+0.001500 m, void 0/152, GLB sha256
+9ca0118f56b6a9fba99236ac4655830926e0a1872170bc727ba66d9200ffff5b.
+Extent 0 builds are byte-identical to the untorn
+builds of the same templates (brief
+a0b7148b430e03435702def1cff630c9113350d0a7faec693ec5435aef3d623b;
+blouse-tear template
+a9d1aef913e4fde15cae61a6b7b64f560112d88f95a58e5fd848016dfcc98cde).
+
+
 ## Clothing-build family — `garment-draft/1`, `garment-anchors/1`, `garment-fit-report/1`, `draft-constants/1`
 
 The G-W1 clothing foundry's document formats (design of record:
