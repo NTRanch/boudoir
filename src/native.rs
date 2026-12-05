@@ -236,6 +236,11 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "game-pattern-template/1" => Some("game-pattern"),
         "kotama-style-spec/1" | "kotama-job/1" => Some("kotama-style"),
         "style-template/1" | "moondeep-style/1" | "strobe-style/1" => Some("style-template"),
+        "character-construction/1"
+        | "corrective-layer-template/1"
+        | "part-kit-template/1"
+        | "panel-organisation-template/1"
+        | "rig2d-carrier-template/1" => Some("character-construction"),
         "haptic-template/1" | "ache-game-declaration/1" => Some("haptics"),
         _ => None,
     }
@@ -267,6 +272,10 @@ pub fn is_instance_format(format: &str) -> bool {
             | "ache-game-declaration/1"
             | "moondeep-style/1"
             | "strobe-style/1"
+            | "corrective-layer-template/1"
+            | "part-kit-template/1"
+            | "panel-organisation-template/1"
+            | "rig2d-carrier-template/1"
     )
 }
 
@@ -2086,6 +2095,10 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
         "moondeep-style/1" | "strobe-style/1" => {
             validate_style_instance_against_base(document, base)
         }
+        "corrective-layer-template/1"
+        | "part-kit-template/1"
+        | "panel-organisation-template/1"
+        | "rig2d-carrier-template/1" => validate_charcon_instance_against_base(document, base),
         "expression-adaptation/1" => {
             let ctx = "expression-adaptation";
             let base_keys: Vec<String> = base
@@ -2895,6 +2908,251 @@ fn validate_style_instance_against_base(document: &Value, base: &Value) -> BdrRe
             return Err(BdrError::field(format!(
                 "{ctx}: prompt slot `{name}` is not admitted by the style-template structure (admitted: {})",
                 slot_names.join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The character-construction family's structure: the
+/// section vocabulary, admitted spec fields, gate term
+/// names, and template kinds of the character-construction
+/// mechanism templates (tooling tranche T4,
+/// game-character-re-studies 20261204) — corrective-layer,
+/// part-kit, panel-organisation, and 2D-rig carrier
+/// templates, plus the census -> spec -> build -> gate
+/// procedure. The structure carries vocabulary and law
+/// only — mechanisms and measured calibration live in
+/// the instances, never here.
+fn validate_charcon_template(document: &Value) -> BdrResult<()> {
+    let ctx = "character-construction";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "sections",
+            "spec_fields",
+            "gate_terms",
+            "template_kinds",
+            "procedure",
+            "binding_law",
+            "source_law",
+        ],
+        ctx,
+    )?;
+    let sections = req_arr(obj, "sections", ctx)?;
+    if sections.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `sections` must be non-empty"
+        )));
+    }
+    for (i, entry) in sections.iter().enumerate() {
+        let ectx = format!("{ctx}.sections[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        exact_fields(entry, &["fields", "name", "rule"], &ectx)?;
+        req_str(entry, "name", &ectx)?;
+        req_str(entry, "rule", &ectx)?;
+        let fields = entry.get("fields").cloned().unwrap_or(Value::Null);
+        str_arr(&fields, &format!("{ectx}.fields"))?;
+    }
+    for field in ["spec_fields", "gate_terms", "template_kinds"] {
+        let value = obj.get(field).cloned().unwrap_or(Value::Null);
+        str_arr(&value, &format!("{ctx}.{field}"))?;
+    }
+    req_str(obj, "procedure", ctx)?;
+    req_str(obj, "binding_law", ctx)?;
+    req_str(obj, "source_law", ctx)?;
+    Ok(())
+}
+
+/// A character-construction instance: one mechanism
+/// template — the mechanism statement, the construction
+/// spec in the structure's admitted vocabulary, the
+/// reference census statistics carried as calibration,
+/// the build gate, and an estate-authored worked
+/// example. The relational pass checks every spec key,
+/// gate term, section, and the template kind against
+/// the enrolled structure's vocabulary.
+fn validate_charcon_instance(document: &Value) -> BdrResult<()> {
+    let format = document
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let ctx = format.trim_end_matches("/1");
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "base_template",
+            "template_kind",
+            "mechanism",
+            "sections",
+            "spec",
+            "calibration",
+            "gate",
+            "example",
+            "procedure",
+        ],
+        ctx,
+    )?;
+    read_base_template(document, ctx, "character-construction/1")?;
+    req_str(obj, "template_kind", ctx)?;
+    req_str(obj, "mechanism", ctx)?;
+    req_str(obj, "procedure", ctx)?;
+    let sections = obj.get("sections").cloned().unwrap_or(Value::Null);
+    let sections = str_arr(&sections, &format!("{ctx}.sections"))?;
+    if sections.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `sections` must be non-empty"
+        )));
+    }
+    let spec = req_obj(obj, "spec", ctx)?;
+    if spec.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `spec` must be non-empty — a construction template with no spec builds nothing"
+        )));
+    }
+    let calibration = req_obj(obj, "calibration", ctx)?;
+    let cctx = format!("{ctx}.calibration");
+    exact_fields(calibration, &["source_study", "statistics"], &cctx)?;
+    req_str(calibration, "source_study", &cctx)?;
+    let statistics = calibration
+        .get("statistics")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let statistics = str_arr(&statistics, &format!("{cctx}.statistics"))?;
+    if statistics.is_empty() {
+        return Err(BdrError::field(format!(
+            "{cctx}: `statistics` must be non-empty — calibration is measured census statistics, not adjectives"
+        )));
+    }
+    let gate = req_obj(obj, "gate", ctx)?;
+    let gctx = format!("{ctx}.gate");
+    exact_fields(gate, &["terms", "law"], &gctx)?;
+    req_str(gate, "law", &gctx)?;
+    let terms = req_arr(gate, "terms", &gctx)?;
+    if terms.is_empty() {
+        return Err(BdrError::field(format!(
+            "{gctx}: `terms` must be non-empty — a gate with no terms gates nothing"
+        )));
+    }
+    for (i, term) in terms.iter().enumerate() {
+        let tctx = format!("{gctx}.terms[{i}]");
+        let term = term
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{tctx}: must be an object")))?;
+        exact_fields(term, &["term", "min", "max"], &tctx)?;
+        req_str(term, "term", &tctx)?;
+        let min = term
+            .get("min")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| BdrError::field(format!("{tctx}: `min` must be a number")))?;
+        let max = term
+            .get("max")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| BdrError::field(format!("{tctx}: `max` must be a number")))?;
+        if min > max {
+            return Err(BdrError::field(format!(
+                "{tctx}: `min` ({min}) exceeds `max` ({max})"
+            )));
+        }
+    }
+    let example = req_obj(obj, "example", ctx)?;
+    let ectx = format!("{ctx}.example");
+    exact_fields(example, &["name", "description"], &ectx)?;
+    req_str(example, "name", &ectx)?;
+    req_str(example, "description", &ectx)?;
+    Ok(())
+}
+
+/// The character-construction relational pass: every
+/// spec key, gate term, and section the instance uses,
+/// and its template kind, must be admitted by the
+/// enrolled structure's vocabulary.
+fn validate_charcon_instance_against_base(document: &Value, base: &Value) -> BdrResult<()> {
+    let format = document
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let ctx = format.trim_end_matches("/1");
+    let admitted = |field: &str| -> Vec<String> {
+        base.get(field)
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let kinds = admitted("template_kinds");
+    let kind = document
+        .get("template_kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if !kinds.iter().any(|k| k == kind) {
+        return Err(BdrError::field(format!(
+            "{ctx}: template kind `{kind}` is not admitted by the character-construction structure (admitted: {})",
+            kinds.join(", ")
+        )));
+    }
+    let spec_fields = admitted("spec_fields");
+    let spec = document
+        .get("spec")
+        .and_then(Value::as_object)
+        .expect("intrinsic pass checked spec");
+    for key in spec.keys() {
+        if !spec_fields.iter().any(|f| f == key) {
+            return Err(BdrError::field(format!(
+                "{ctx}: spec field `{key}` is not admitted by the character-construction structure (admitted: {})",
+                spec_fields.join(", ")
+            )));
+        }
+    }
+    let term_names = admitted("gate_terms");
+    let terms = document
+        .get("gate")
+        .and_then(|g| g.get("terms"))
+        .and_then(Value::as_array)
+        .expect("intrinsic pass checked terms");
+    for term in terms {
+        let name = term.get("term").and_then(Value::as_str).unwrap_or_default();
+        if !term_names.iter().any(|t| t == name) {
+            return Err(BdrError::field(format!(
+                "{ctx}: gate term `{name}` is not admitted by the character-construction structure (admitted: {})",
+                term_names.join(", ")
+            )));
+        }
+    }
+    let section_names: Vec<String> = base
+        .get("sections")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let sections = document
+        .get("sections")
+        .and_then(Value::as_array)
+        .expect("intrinsic pass checked sections");
+    for section in sections {
+        let name = section.as_str().unwrap_or_default();
+        if !section_names.iter().any(|s| s == name) {
+            return Err(BdrError::field(format!(
+                "{ctx}: section `{name}` is not admitted by the character-construction structure (admitted: {})",
+                section_names.join(", ")
             )));
         }
     }
@@ -4525,6 +4783,11 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "kotama-style-spec/1" => validate_kotama_style_spec(document)?,
         "kotama-job/1" => validate_kotama_job(document)?,
         "style-template/1" => validate_style_template(document)?,
+        "character-construction/1" => validate_charcon_template(document)?,
+        "corrective-layer-template/1" => validate_charcon_instance(document)?,
+        "part-kit-template/1" => validate_charcon_instance(document)?,
+        "panel-organisation-template/1" => validate_charcon_instance(document)?,
+        "rig2d-carrier-template/1" => validate_charcon_instance(document)?,
         "moondeep-style/1" => validate_style_instance(document)?,
         "strobe-style/1" => validate_style_instance(document)?,
         "haptic-template/1" => validate_haptic(document)?,

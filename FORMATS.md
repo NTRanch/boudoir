@@ -1004,6 +1004,74 @@ instance uses against the enrolled structure's
 vocabulary. The envelope is never widened to fit a
 strike.
 
+
+## The character-construction family
+
+The character-construction family's templates are the
+character-construction mechanisms the estate's
+programme of game-character studies produced (tooling
+tranche T4, game-character-re-studies 20261204),
+enrolled under the template-home ruling (Owner,
+2026-12-01): how a character is *built* — its
+corrective layer, its part kit, its panel organisation,
+its 2D-rig carrier — so a new character is constructed
+from the template's spec vocabulary under its named
+gate: census → spec → build → gate. A template carries
+the mechanism and the reference census statistics as
+calibration (counts and ratios are knowledge) only:
+no title's character data, names, geometry, textures,
+morphs, or worked examples are a value in any document
+of this family; worked examples are estate-authored.
+
+### `character-construction/1` — the construction-template structure
+
+`{format, id, version, provenance, sections[],
+spec_fields[], gate_terms[], template_kinds[],
+procedure, binding_law, source_law}`. The section
+vocabulary an instance carries (mechanism, spec,
+calibration, gate, example), the admitted spec
+fields, gate term names, and template kinds
+(`corrective-layer`, `part-kit`,
+`panel-organisation`, `rig2d-carrier`), plus the
+procedure and the binding/source law. The structure
+carries vocabulary and law only — mechanisms and
+measured values live in the instances, never here.
+
+### The four mechanism templates
+
+`{format, id, version, provenance,
+base_template{format, id, sha256}, template_kind,
+mechanism, sections[], spec, calibration{source_study,
+statistics[]}, gate{terms[{term, min, max}], law},
+example{name, description}, procedure}`.
+
+- `corrective-layer-template/1` — pose-space
+  correctives as a named layer: shape entries named
+  `Joint_EulerTriple` with the pose as data, `corr_`
+  corrective-bone entries; the gate is the bend
+  battery at the named poses with no neutral
+  regression.
+- `part-kit-template/1` — partition-as-mesh
+  declaration: partition class per mesh, tiers, the
+  per-tier fit-labour note, palette slots per
+  partition, per-partition spring chains, overlay
+  slots for surface states.
+- `panel-organisation-template/1` — the panel as a
+  sectioned document: bannered named sections, every
+  channel in exactly one, whole/L/R completeness per
+  symmetric family, strength as numbered ladders, and
+  the viseme-coverage report.
+- `rig2d-carrier-template/1` — the 2D-rig carrier:
+  slot stratification (one slot per part, draw order
+  = slot order), the face-hub constraint pattern, the
+  drawn face-group grammar with its completeness
+  checklist, the mask class, and the influence cap
+  (at most 4 influences per vertex, build-time).
+
+The relational pass checks every spec field, gate
+term, and section the instance uses, and its template
+kind, against the enrolled structure's vocabulary.
+
 ## The haptics family (openble-ache alignment G2, 2026-12-03)
 
 The haptics family's templates are the ache haptics

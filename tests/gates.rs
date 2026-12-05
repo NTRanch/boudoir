@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(243));
+    assert_eq!(census["checked"], json!(248));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(243));
+    assert_eq!(a["count"], json!(248));
 }
 
 #[test]
@@ -1402,6 +1402,107 @@ fn style_instance_unadmitted_spec_field_refused() {
     assert!(
         err.message.contains("bogus_section"),
         "refusal names the field: {}",
+        err.message
+    );
+}
+
+// ─── Character-construction family (T4, 2026-12-04) ─
+
+#[test]
+fn charcon_templates_enrolled_and_valid() {
+    // The character-construction structure and all four
+    // mechanism templates are enrolled in the shipped
+    // catalogue under the `nsfw` label and validate
+    // through the tool surface.
+    let mut store = shipped();
+    for (id, format) in [
+        ("character-construction", "character-construction/1"),
+        ("corrective-layer-template", "corrective-layer-template/1"),
+        ("part-kit-template", "part-kit-template/1"),
+        (
+            "panel-organisation-template",
+            "panel-organisation-template/1",
+        ),
+        ("rig2d-carrier-template", "rig2d-carrier-template/1"),
+    ] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+        assert_eq!(out["family"], json!("character-construction"), "{id}");
+        let (_, document) = store.get_document(id).expect("document reads");
+        assert_eq!(document["format"], json!(format), "{id}");
+    }
+}
+
+#[test]
+fn charcon_template_duplicate_refused() {
+    // CONTROL: re-enrolling the enrolled structure
+    // refuses by name (BDR-DUPLICATE).
+    let document = shipped_doc("character-construction");
+    let (_dir, out) = enrol_into_scratch("charcon-duplicate", document, "nsfw");
+    let err = out.expect_err("duplicate enrolment must be refused");
+    assert_eq!(err.code, "BDR-DUPLICATE", "got: {}", err.message);
+}
+
+#[test]
+fn charcon_instance_unadmitted_term_refused() {
+    // CONTROL: an instance naming a gate term the
+    // structure does not admit refuses by name
+    // (BDR-FIELD) in the relational pass.
+    let mut document = shipped_doc("corrective-layer-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-charcon-bogus-term"));
+    obj["gate"]["terms"][0]
+        .as_object_mut()
+        .expect("term object")
+        .insert("term".into(), json!("bend_battery.bogus"));
+    let (_dir, out) = enrol_into_scratch("charcon-bogus-term", document, "nsfw");
+    let err = out.expect_err("unadmitted gate term must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bend_battery.bogus"),
+        "refusal names the term: {}",
+        err.message
+    );
+}
+
+#[test]
+fn charcon_instance_unadmitted_spec_field_refused() {
+    // CONTROL: an instance carrying a spec field outside
+    // the structure's admitted vocabulary refuses by
+    // name (BDR-FIELD).
+    let mut document = shipped_doc("corrective-layer-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-charcon-bogus-spec"));
+    obj["spec"]
+        .as_object_mut()
+        .expect("spec object")
+        .insert("bogus_section".into(), json!("x"));
+    let (_dir, out) = enrol_into_scratch("charcon-bogus-spec", document, "nsfw");
+    let err = out.expect_err("unadmitted spec field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus_section"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn charcon_instance_unadmitted_kind_refused() {
+    // CONTROL: an instance naming a template kind the
+    // structure does not admit refuses by name
+    // (BDR-FIELD) in the relational pass.
+    let mut document = shipped_doc("corrective-layer-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-charcon-bogus-kind"));
+    obj.insert("template_kind".into(), json!("bogus-kind"));
+    let (_dir, out) = enrol_into_scratch("charcon-bogus-kind", document, "nsfw");
+    let err = out.expect_err("unadmitted template kind must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus-kind"),
+        "refusal names the kind: {}",
         err.message
     );
 }

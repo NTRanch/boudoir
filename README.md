@@ -245,6 +245,13 @@ the MoonDeep instance (`moondeep-style/1`) enrolled
 from the seven-keeper census (style-templates lane
 20261204). The Strobe instance enrols as a follow-on
 under the same family law. Catalogue 241 → 243.
+0.14.0 lands the character-construction family
+(`character-construction/1`): the mechanism templates
+the game-character studies produced — corrective-layer,
+part-kit, panel-organisation, and 2D-rig carrier
+templates carrying the studies' measured census
+statistics as calibration (tooling tranche T4,
+game-character-re-studies 20261204). Catalogue 243 → 248.
 
 </details>
 
