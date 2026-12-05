@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(265));
+    assert_eq!(census["checked"], json!(266));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(265));
+    assert_eq!(a["count"], json!(266));
 }
 
 #[test]
@@ -1335,13 +1335,14 @@ fn kotama_axis_entry_field_refused() {
 #[test]
 fn style_templates_enrolled_and_valid() {
     // The style-template structure and the MoonDeep
-    // instance are enrolled in the shipped catalogue
+    // and Strobe instances are enrolled in the shipped catalogue
     // under the `nsfw` label and validate through the
     // tool surface.
     let mut store = shipped();
     for (id, format) in [
         ("style-template", "style-template/1"),
         ("moondeep-style", "moondeep-style/1"),
+        ("strobe-style", "strobe-style/1"),
     ] {
         let out = call(&mut store, "template_validate", json!({"id": id}))
             .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
