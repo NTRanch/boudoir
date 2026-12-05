@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(241));
+    assert_eq!(census["checked"], json!(243));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(241));
+    assert_eq!(a["count"], json!(243));
 }
 
 #[test]
@@ -1325,6 +1325,82 @@ fn kotama_axis_entry_field_refused() {
     assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
     assert!(
         err.message.contains("bogus_axis_field"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+// ─── Style-template family (2026-12-04) ─────────────
+
+#[test]
+fn style_templates_enrolled_and_valid() {
+    // The style-template structure and the MoonDeep
+    // instance are enrolled in the shipped catalogue
+    // under the `nsfw` label and validate through the
+    // tool surface.
+    let mut store = shipped();
+    for (id, format) in [
+        ("style-template", "style-template/1"),
+        ("moondeep-style", "moondeep-style/1"),
+    ] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+        assert_eq!(out["family"], json!("style-template"), "{id}");
+        let (_, document) = store.get_document(id).expect("document reads");
+        assert_eq!(document["format"], json!(format), "{id}");
+    }
+}
+
+#[test]
+fn style_template_duplicate_refused() {
+    // CONTROL: re-enrolling the enrolled structure
+    // refuses by name (BDR-DUPLICATE).
+    let document = shipped_doc("style-template");
+    let (_dir, out) = enrol_into_scratch("style-template-duplicate", document, "nsfw");
+    let err = out.expect_err("duplicate enrolment must be refused");
+    assert_eq!(err.code, "BDR-DUPLICATE", "got: {}", err.message);
+}
+
+#[test]
+fn style_instance_unadmitted_term_refused() {
+    // CONTROL: an instance naming an envelope term the
+    // structure does not admit refuses by name
+    // (BDR-FIELD) in the relational pass.
+    let mut document = shipped_doc("moondeep-style");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-moondeep-bogus-term"));
+    obj["acceptance_envelope"]["terms"][0]
+        .as_object_mut()
+        .expect("term object")
+        .insert("term".into(), json!("tone.bogus_share"));
+    let (_dir, out) = enrol_into_scratch("moondeep-bogus-term", document, "nsfw");
+    let err = out.expect_err("unadmitted envelope term must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("tone.bogus_share"),
+        "refusal names the term: {}",
+        err.message
+    );
+}
+
+#[test]
+fn style_instance_unadmitted_spec_field_refused() {
+    // CONTROL: an instance carrying a census_spec field
+    // outside the family's seven spec sections refuses
+    // by name (BDR-FIELD).
+    let mut document = shipped_doc("moondeep-style");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-moondeep-bogus-spec"));
+    obj["census_spec"]
+        .as_object_mut()
+        .expect("spec object")
+        .insert("bogus_section".into(), json!({}));
+    let (_dir, out) = enrol_into_scratch("moondeep-bogus-spec", document, "nsfw");
+    let err = out.expect_err("unadmitted spec field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus_section"),
         "refusal names the field: {}",
         err.message
     );

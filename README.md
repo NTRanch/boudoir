@@ -221,7 +221,7 @@ family law, census-with-rollback) is identical on both faces.
 <details>
 <summary><strong>Versioning</strong></summary>
 
-Development register: **0.12.0** (two-register versioning — the
+Development register: **0.13.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 0.10.0 lands the haptics family (`haptic-template/1`): the
 haptic structure and the fleet's 18 ache character profiles
@@ -237,6 +237,14 @@ declaration of its `ache.game/v1` surface, binding
 an enrolled game profile by freeze — Strobe's
 declaration is the first enrolment (openble-ache
 alignment tranche G4). Catalogue 239 → 241.
+0.13.0 lands the style-template family
+(`style-template/1`): deterministic finish templates
+for title art styles, measured from keeper portraits
+by the finish census instrument — the structure plus
+the MoonDeep instance (`moondeep-style/1`) enrolled
+from the seven-keeper census (style-templates lane
+20261204). The Strobe instance enrols as a follow-on
+under the same family law. Catalogue 241 → 243.
 
 </details>
 

@@ -235,6 +235,7 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "manga-template/1" | "balloon-template/1" | "manga-page-spec/1" => Some("manga"),
         "game-pattern-template/1" => Some("game-pattern"),
         "kotama-style-spec/1" | "kotama-job/1" => Some("kotama-style"),
+        "style-template/1" | "moondeep-style/1" | "strobe-style/1" => Some("style-template"),
         "haptic-template/1" | "ache-game-declaration/1" => Some("haptics"),
         _ => None,
     }
@@ -264,6 +265,8 @@ pub fn is_instance_format(format: &str) -> bool {
             | "manga-page-spec/1"
             | "haptic-template/1"
             | "ache-game-declaration/1"
+            | "moondeep-style/1"
+            | "strobe-style/1"
     )
 }
 
@@ -2080,6 +2083,9 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
         .and_then(Value::as_str)
         .unwrap_or_default();
     match format {
+        "moondeep-style/1" | "strobe-style/1" => {
+            validate_style_instance_against_base(document, base)
+        }
         "expression-adaptation/1" => {
             let ctx = "expression-adaptation";
             let base_keys: Vec<String> = base
@@ -2603,6 +2609,294 @@ fn validate_kotama_job(document: &Value) -> BdrResult<()> {
         return Err(BdrError::field(format!(
             "{sctx}: `format` must be `kotama-job/1`, got `{skeleton_format}`"
         )));
+    }
+    Ok(())
+}
+
+/// The style-template family's structure: the field
+/// vocabulary of a measured finish template — the
+/// sections an instance carries, the admitted
+/// census-spec fields, envelope term names, and
+/// prompt-skeleton slot names, plus the census -> spec
+/// -> strike -> finish-gate procedure (style-templates
+/// lane 20261204). The structure carries vocabulary and
+/// law only — measured values live in the instances,
+/// never here.
+fn validate_style_template(document: &Value) -> BdrResult<()> {
+    let ctx = "style-template";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "sections",
+            "spec_fields",
+            "envelope_terms",
+            "slot_names",
+            "procedure",
+            "binding_law",
+            "source_law",
+        ],
+        ctx,
+    )?;
+    let sections = req_arr(obj, "sections", ctx)?;
+    if sections.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `sections` must be non-empty"
+        )));
+    }
+    for (i, entry) in sections.iter().enumerate() {
+        let ectx = format!("{ctx}.sections[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        exact_fields(entry, &["fields", "name", "rule"], &ectx)?;
+        req_str(entry, "name", &ectx)?;
+        req_str(entry, "rule", &ectx)?;
+        let fields = entry.get("fields").cloned().unwrap_or(Value::Null);
+        str_arr(&fields, &format!("{ectx}.fields"))?;
+    }
+    for field in ["spec_fields", "envelope_terms", "slot_names"] {
+        let value = obj.get(field).cloned().unwrap_or(Value::Null);
+        str_arr(&value, &format!("{ctx}.{field}"))?;
+    }
+    req_str(obj, "procedure", ctx)?;
+    req_str(obj, "binding_law", ctx)?;
+    req_str(obj, "source_law", ctx)?;
+    Ok(())
+}
+
+/// A style-template instance: one title's measured
+/// finish template — the keeper census spec, the prompt
+/// skeleton with identity slots, the negative register,
+/// the acceptance envelope, and the censused keeper
+/// sources pinned by sha256. The relational pass checks
+/// every census-spec field, envelope term, and slot the
+/// instance uses against the enrolled structure's
+/// vocabulary.
+fn validate_style_instance(document: &Value) -> BdrResult<()> {
+    let format = document
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let ctx = if format == "moondeep-style/1" {
+        "moondeep-style"
+    } else {
+        "strobe-style"
+    };
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "base_template",
+            "title",
+            "census_spec",
+            "prompt_skeleton",
+            "negative_register",
+            "acceptance_envelope",
+            "sources",
+            "procedure",
+        ],
+        ctx,
+    )?;
+    read_base_template(document, ctx, "style-template/1")?;
+    req_str(obj, "title", ctx)?;
+    req_str(obj, "procedure", ctx)?;
+    let spec = req_obj(obj, "census_spec", ctx)?;
+    exact_fields(
+        spec,
+        &[
+            "palette",
+            "tone",
+            "line",
+            "skin",
+            "eyes",
+            "background",
+            "finish",
+        ],
+        &format!("{ctx}.census_spec"),
+    )?;
+    let skeleton = req_obj(obj, "prompt_skeleton", ctx)?;
+    let sctx = format!("{ctx}.prompt_skeleton");
+    exact_fields(skeleton, &["skeleton", "slots", "sampler"], &sctx)?;
+    req_str(skeleton, "skeleton", &sctx)?;
+    let slots = skeleton.get("slots").cloned().unwrap_or(Value::Null);
+    str_arr(&slots, &format!("{sctx}.slots"))?;
+    let sampler = req_obj(skeleton, "sampler", &sctx)?;
+    let smctx = format!("{sctx}.sampler");
+    exact_fields(
+        sampler,
+        &[
+            "route",
+            "sampler_name",
+            "scheduler",
+            "cfg",
+            "steps",
+            "canvas",
+        ],
+        &smctx,
+    )?;
+    req_str(sampler, "route", &smctx)?;
+    req_str(sampler, "sampler_name", &smctx)?;
+    req_str(sampler, "scheduler", &smctx)?;
+    req_str(sampler, "canvas", &smctx)?;
+    for field in ["cfg", "steps"] {
+        if !sampler.get(field).map(Value::is_number).unwrap_or(false) {
+            return Err(BdrError::field(format!(
+                "{smctx}: `{field}` must be a number"
+            )));
+        }
+    }
+    let negative = obj.get("negative_register").cloned().unwrap_or(Value::Null);
+    let negative = str_arr(&negative, &format!("{ctx}.negative_register"))?;
+    if negative.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `negative_register` must be non-empty — a style is defined by its NOTs as well"
+        )));
+    }
+    let envelope = req_obj(obj, "acceptance_envelope", ctx)?;
+    let ectx = format!("{ctx}.acceptance_envelope");
+    exact_fields(envelope, &["terms", "law"], &ectx)?;
+    req_str(envelope, "law", &ectx)?;
+    let terms = req_arr(envelope, "terms", &ectx)?;
+    if terms.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ectx}: `terms` must be non-empty — an envelope with no terms gates nothing"
+        )));
+    }
+    for (i, term) in terms.iter().enumerate() {
+        let tctx = format!("{ectx}.terms[{i}]");
+        let term = term
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{tctx}: must be an object")))?;
+        exact_fields(term, &["term", "min", "max"], &tctx)?;
+        req_str(term, "term", &tctx)?;
+        let min = term
+            .get("min")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| BdrError::field(format!("{tctx}: `min` must be a number")))?;
+        let max = term
+            .get("max")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| BdrError::field(format!("{tctx}: `max` must be a number")))?;
+        if min > max {
+            return Err(BdrError::field(format!(
+                "{tctx}: `min` ({min}) exceeds `max` ({max})"
+            )));
+        }
+    }
+    let sources = req_arr(obj, "sources", ctx)?;
+    if sources.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `sources` must be non-empty — a census spec with no censused keepers is authored, not measured"
+        )));
+    }
+    for (i, source) in sources.iter().enumerate() {
+        let soctx = format!("{ctx}.sources[{i}]");
+        let source = source
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{soctx}: must be an object")))?;
+        exact_fields(
+            source,
+            &["character", "path", "sha256", "face_bbox"],
+            &soctx,
+        )?;
+        req_str(source, "character", &soctx)?;
+        req_str(source, "path", &soctx)?;
+        req_sha256(source, "sha256", &soctx)?;
+        let bbox = req_arr(source, "face_bbox", &soctx)?;
+        if bbox.len() != 4 {
+            return Err(BdrError::field(format!(
+                "{soctx}: `face_bbox` must carry exactly 4 fractions"
+            )));
+        }
+        for value in bbox {
+            let n = value.as_f64().ok_or_else(|| {
+                BdrError::field(format!("{soctx}: `face_bbox` entries must be numbers"))
+            })?;
+            if !(0.0..=1.0).contains(&n) {
+                return Err(BdrError::field(format!(
+                    "{soctx}: `face_bbox` entry {n} is outside 0..=1"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The style-template relational pass: every
+/// census-spec field, envelope term, and prompt slot
+/// the instance uses must be admitted by the enrolled
+/// structure's vocabulary.
+fn validate_style_instance_against_base(document: &Value, base: &Value) -> BdrResult<()> {
+    let format = document
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let ctx = if format == "moondeep-style/1" {
+        "moondeep-style"
+    } else {
+        "strobe-style"
+    };
+    let admitted = |field: &str| -> Vec<String> {
+        base.get(field)
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let spec_fields = admitted("spec_fields");
+    let spec = document
+        .get("census_spec")
+        .and_then(Value::as_object)
+        .expect("intrinsic pass checked census_spec");
+    for key in spec.keys() {
+        if !spec_fields.iter().any(|f| f == key) {
+            return Err(BdrError::field(format!(
+                "{ctx}: census_spec field `{key}` is not admitted by the style-template structure (admitted: {})",
+                spec_fields.join(", ")
+            )));
+        }
+    }
+    let term_names = admitted("envelope_terms");
+    let terms = document
+        .get("acceptance_envelope")
+        .and_then(|e| e.get("terms"))
+        .and_then(Value::as_array)
+        .expect("intrinsic pass checked terms");
+    for term in terms {
+        let name = term.get("term").and_then(Value::as_str).unwrap_or_default();
+        if !term_names.iter().any(|t| t == name) {
+            return Err(BdrError::field(format!(
+                "{ctx}: envelope term `{name}` is not admitted by the style-template structure (admitted: {})",
+                term_names.join(", ")
+            )));
+        }
+    }
+    let slot_names = admitted("slot_names");
+    let slots = document
+        .get("prompt_skeleton")
+        .and_then(|s| s.get("slots"))
+        .and_then(Value::as_array)
+        .expect("intrinsic pass checked slots");
+    for slot in slots {
+        let name = slot.as_str().unwrap_or_default();
+        if !slot_names.iter().any(|s| s == name) {
+            return Err(BdrError::field(format!(
+                "{ctx}: prompt slot `{name}` is not admitted by the style-template structure (admitted: {})",
+                slot_names.join(", ")
+            )));
+        }
     }
     Ok(())
 }
@@ -4230,6 +4524,9 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "game-pattern-template/1" => validate_game_pattern(document)?,
         "kotama-style-spec/1" => validate_kotama_style_spec(document)?,
         "kotama-job/1" => validate_kotama_job(document)?,
+        "style-template/1" => validate_style_template(document)?,
+        "moondeep-style/1" => validate_style_instance(document)?,
+        "strobe-style/1" => validate_style_instance(document)?,
         "haptic-template/1" => validate_haptic(document)?,
         "ache-game-declaration/1" => validate_game_declaration(document)?,
         other => {
