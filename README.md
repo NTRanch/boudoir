@@ -221,7 +221,7 @@ family law, census-with-rollback) is identical on both faces.
 <details>
 <summary><strong>Versioning</strong></summary>
 
-Development register: **0.14.0** (two-register versioning — the
+Development register: **0.15.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 0.10.0 lands the haptics family (`haptic-template/1`): the
 haptic structure and the fleet's 18 ache character profiles
@@ -256,6 +256,16 @@ with their full field sets, the /1 format and its
 enrolments untouched (generic-BLE tranche T6). The
 six A1 wizard-frozen profiles are the revision's
 first enrolments. Catalogue 256 → 263.
+0.15.0 lands the style-template family
+(`style-template/1`): deterministic finish templates
+for title art styles, measured from keeper portraits
+by the finish census instrument — the structure plus
+the MoonDeep instance (`moondeep-style/1`, from the
+seven-keeper census) and the Strobe instance
+(`strobe-style/1`, from the ten-keeper census)
+enrolled (style-templates lane 20261204; reconciled
+onto main in the 20261205 landing — the branch
+line’s 0.13.0). Catalogue 263 → 266.
 
 </details>
 
