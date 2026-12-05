@@ -1,6 +1,6 @@
 [package]
 name = "boudoir"
-version = "0.15.0"
+version = "0.16.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Boudoir — NTRanch NSFW template registry and resolution MCP server: field-strict canonical-JSON templates with freeze hashes, manifest-grade provenance, and Bloch content labels for adult production workflows. Wannier's NSFW twin. Modern MCP era only (2026-07-28)."

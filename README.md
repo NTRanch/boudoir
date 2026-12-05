@@ -221,7 +221,7 @@ family law, census-with-rollback) is identical on both faces.
 <details>
 <summary><strong>Versioning</strong></summary>
 
-Development register: **0.15.0** (two-register versioning — the
+Development register: **0.16.0** (two-register versioning — the
 production register is a separate Owner act; no 1.0 claim).
 0.10.0 lands the haptics family (`haptic-template/1`): the
 haptic structure and the fleet's 18 ache character profiles
@@ -266,6 +266,19 @@ seven-keeper census) and the Strobe instance
 enrolled (style-templates lane 20261204; reconciled
 onto main in the 20261205 landing — the branch
 line’s 0.13.0). Catalogue 263 → 266.
+0.16.0 lands the scene-template family
+(`scene-template/1`): sex-act motion grammars
+harvested from shipped titles under the originals
+clean-room programme's Amendment #3 harvest — the
+structure plus the Aura2 instance (`act-scene/1`:
+numbered act sequences, speed-variant intensity,
+intro-form finishes, synchronized parallel skeletons)
+and the BDSM Oasis instance
+(`threshold-loop-scene/1`: position x posture loop
+families, continuous animator-speed intensity,
+trigger-counted threshold payoff, single-scalar
+reaction ramp) enrolled (harvest scene-templates
+lane 20261205). Catalogue 266 → 269.
 
 </details>
 
