@@ -290,6 +290,7 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         "game-pattern-template/1" => Some("game-pattern"),
         "kotama-style-spec/1" | "kotama-job/1" => Some("kotama-style"),
         "style-template/1" | "moondeep-style/1" | "strobe-style/1" => Some("style-template"),
+        "scene-template/1" | "act-scene/1" | "threshold-loop-scene/1" => Some("scene-template"),
         "haptic-template/1" | "ache-game-declaration/1" | "ble-device-profile/1"
         | "ble-device-profile/2" => Some("haptics"),
         _ => None,
@@ -324,6 +325,8 @@ pub fn is_instance_format(format: &str) -> bool {
             | "ble-device-profile/2"
             | "moondeep-style/1"
             | "strobe-style/1"
+            | "act-scene/1"
+            | "threshold-loop-scene/1"
     )
 }
 
@@ -2143,6 +2146,9 @@ pub fn validate_instance_against_base(document: &Value, base: &Value) -> BdrResu
         "moondeep-style/1" | "strobe-style/1" => {
             validate_style_instance_against_base(document, base)
         }
+        "act-scene/1" | "threshold-loop-scene/1" => {
+            validate_scene_instance_against_base(document, base)
+        }
         "expression-adaptation/1" => {
             let ctx = "expression-adaptation";
             let base_keys: Vec<String> = base
@@ -3010,6 +3016,242 @@ fn validate_style_instance_against_base(document: &Value, base: &Value) -> BdrRe
             return Err(BdrError::field(format!(
                 "{ctx}: prompt slot `{name}` is not admitted by the style-template structure (admitted: {})",
                 slot_names.join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+/// The admitted grammar_spec dimensions of the
+/// scene-template family: the union of the dimensions
+/// the family's two harvest grammars carry (act-scene:
+/// act_structure, intensity, finish, synchronisation,
+/// variants; threshold-loop-scene: act_structure,
+/// intensity, payoff, reaction). An instance carries
+/// the subset its harvest found — a dimension the
+/// harvest did not find is omitted, never filled. The
+/// relational pass checks the subset against the
+/// enrolled structure's `spec_fields`.
+const SCENE_SPEC_FIELDS: [&str; 7] = [
+    "act_structure",
+    "intensity",
+    "finish",
+    "payoff",
+    "synchronisation",
+    "reaction",
+    "variants",
+];
+
+/// The scene-template family's structure: the field
+/// vocabulary of a harvested sex-act motion grammar —
+/// the sections an instance carries, the admitted
+/// grammar-spec dimensions and parameter names, plus
+/// the harvest -> spec -> enrol procedure (originals
+/// clean-room programme, Amendment #3 harvests of
+/// games #22/#23, landed 2026-12-05). The structure
+/// carries vocabulary and law only — grammar values
+/// live in the instances, never here.
+fn validate_scene_template(document: &Value) -> BdrResult<()> {
+    let ctx = "scene-template";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "sections",
+            "spec_fields",
+            "parameter_names",
+            "procedure",
+            "binding_law",
+            "source_law",
+        ],
+        ctx,
+    )?;
+    let sections = req_arr(obj, "sections", ctx)?;
+    if sections.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `sections` must be non-empty"
+        )));
+    }
+    for (i, entry) in sections.iter().enumerate() {
+        let ectx = format!("{ctx}.sections[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{ectx}: must be an object")))?;
+        exact_fields(entry, &["fields", "name", "rule"], &ectx)?;
+        req_str(entry, "name", &ectx)?;
+        req_str(entry, "rule", &ectx)?;
+        let fields = entry.get("fields").cloned().unwrap_or(Value::Null);
+        str_arr(&fields, &format!("{ectx}.fields"))?;
+    }
+    for field in ["spec_fields", "parameter_names"] {
+        let value = obj.get(field).cloned().unwrap_or(Value::Null);
+        str_arr(&value, &format!("{ctx}.{field}"))?;
+    }
+    req_str(obj, "procedure", ctx)?;
+    req_str(obj, "binding_law", ctx)?;
+    req_str(obj, "source_law", ctx)?;
+    Ok(())
+}
+
+/// A scene-template instance: one title's harvested
+/// sex-act motion grammar — the grammar spec, the
+/// parameterizable axes with their harvested forms,
+/// the negative register, and the harvest sources of
+/// record. The relational pass checks every
+/// grammar-spec field and parameter name the instance
+/// uses against the enrolled structure's vocabulary.
+fn validate_scene_instance(document: &Value) -> BdrResult<()> {
+    let format = document
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let ctx = if format == "act-scene/1" {
+        "act-scene"
+    } else {
+        "threshold-loop-scene"
+    };
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "base_template",
+            "title",
+            "grammar_spec",
+            "parameters",
+            "negative_register",
+            "sources",
+            "procedure",
+        ],
+        ctx,
+    )?;
+    read_base_template(document, ctx, "scene-template/1")?;
+    req_str(obj, "title", ctx)?;
+    req_str(obj, "procedure", ctx)?;
+    let spec = req_obj(obj, "grammar_spec", ctx)?;
+    if spec.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `grammar_spec` must be non-empty — a scene template with no grammar is a title, not a template"
+        )));
+    }
+    for (key, value) in spec {
+        if !SCENE_SPEC_FIELDS.contains(&key.as_str()) {
+            return Err(BdrError::field(format!(
+                "{ctx}: grammar_spec field `{key}` is not a scene grammar dimension (admitted: {})",
+                SCENE_SPEC_FIELDS.join(", ")
+            )));
+        }
+        let text = value.as_str().ok_or_else(|| {
+            BdrError::field(format!(
+                "{ctx}.grammar_spec.{key}: must be a string — the grammar is stated, never structured motion data"
+            ))
+        })?;
+        if text.is_empty() {
+            return Err(BdrError::field(format!(
+                "{ctx}.grammar_spec.{key}: must be non-empty"
+            )));
+        }
+    }
+    let parameters = req_arr(obj, "parameters", ctx)?;
+    if parameters.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `parameters` must be non-empty — a grammar with no parameterizable axis is a description, not a template"
+        )));
+    }
+    for (i, entry) in parameters.iter().enumerate() {
+        let pctx = format!("{ctx}.parameters[{i}]");
+        let entry = entry
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{pctx}: must be an object")))?;
+        exact_fields(entry, &["name", "form", "law"], &pctx)?;
+        req_str(entry, "name", &pctx)?;
+        req_str(entry, "form", &pctx)?;
+        req_str(entry, "law", &pctx)?;
+    }
+    let negative = obj.get("negative_register").cloned().unwrap_or(Value::Null);
+    let negative = str_arr(&negative, &format!("{ctx}.negative_register"))?;
+    if negative.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `negative_register` must be non-empty — a scene grammar is defined by its NOTs as well"
+        )));
+    }
+    let sources = req_arr(obj, "sources", ctx)?;
+    if sources.is_empty() {
+        return Err(BdrError::field(format!(
+            "{ctx}: `sources` must be non-empty — a grammar with no harvest source is authored, not extracted"
+        )));
+    }
+    for (i, source) in sources.iter().enumerate() {
+        let soctx = format!("{ctx}.sources[{i}]");
+        let source = source
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{soctx}: must be an object")))?;
+        exact_fields(source, &["game", "record", "section", "seat"], &soctx)?;
+        req_str(source, "game", &soctx)?;
+        req_str(source, "record", &soctx)?;
+        req_str(source, "section", &soctx)?;
+        req_str(source, "seat", &soctx)?;
+    }
+    Ok(())
+}
+
+/// The scene-template relational pass: every
+/// grammar-spec field and parameter name the instance
+/// uses must be admitted by the enrolled structure's
+/// vocabulary.
+fn validate_scene_instance_against_base(document: &Value, base: &Value) -> BdrResult<()> {
+    let format = document
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let ctx = if format == "act-scene/1" {
+        "act-scene"
+    } else {
+        "threshold-loop-scene"
+    };
+    let admitted = |field: &str| -> Vec<String> {
+        base.get(field)
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let spec_fields = admitted("spec_fields");
+    let spec = document
+        .get("grammar_spec")
+        .and_then(Value::as_object)
+        .expect("intrinsic pass checked grammar_spec");
+    for key in spec.keys() {
+        if !spec_fields.iter().any(|f| f == key) {
+            return Err(BdrError::field(format!(
+                "{ctx}: grammar_spec field `{key}` is not admitted by the scene-template structure (admitted: {})",
+                spec_fields.join(", ")
+            )));
+        }
+    }
+    let parameter_names = admitted("parameter_names");
+    let parameters = document
+        .get("parameters")
+        .and_then(Value::as_array)
+        .expect("intrinsic pass checked parameters");
+    for entry in parameters {
+        let name = entry
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if !parameter_names.iter().any(|n| n == name) {
+            return Err(BdrError::field(format!(
+                "{ctx}: parameter `{name}` is not admitted by the scene-template structure (admitted: {})",
+                parameter_names.join(", ")
             )));
         }
     }
@@ -5709,6 +5951,9 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "style-template/1" => validate_style_template(document)?,
         "moondeep-style/1" => validate_style_instance(document)?,
         "strobe-style/1" => validate_style_instance(document)?,
+        "scene-template/1" => validate_scene_template(document)?,
+        "act-scene/1" => validate_scene_instance(document)?,
+        "threshold-loop-scene/1" => validate_scene_instance(document)?,
         "haptic-template/1" => validate_haptic(document)?,
         "ache-game-declaration/1" => validate_game_declaration(document)?,
         "ble-device-profile/1" => validate_device_profile(document)?,

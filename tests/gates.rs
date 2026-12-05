@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(266));
+    assert_eq!(census["checked"], json!(269));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -281,7 +281,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(266));
+    assert_eq!(a["count"], json!(269));
 }
 
 #[test]
@@ -1402,6 +1402,83 @@ fn style_instance_unadmitted_spec_field_refused() {
     assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
     assert!(
         err.message.contains("bogus_section"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+// ─── Scene-template family (harvest landings, 2026-12-05) ──
+
+#[test]
+fn scene_templates_enrolled_and_valid() {
+    // The scene-template structure and the Aura2 and
+    // BDSM Oasis harvest instances are enrolled in the
+    // shipped catalogue under the `nsfw` label and
+    // validate through the tool surface.
+    let mut store = shipped();
+    for (id, format) in [
+        ("scene-template", "scene-template/1"),
+        ("act-scene", "act-scene/1"),
+        ("threshold-loop-scene", "threshold-loop-scene/1"),
+    ] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+        assert_eq!(out["family"], json!("scene-template"), "{id}");
+        let (_, document) = store.get_document(id).expect("document reads");
+        assert_eq!(document["format"], json!(format), "{id}");
+    }
+}
+
+#[test]
+fn scene_template_duplicate_refused() {
+    // CONTROL: re-enrolling the enrolled structure
+    // refuses by name (BDR-DUPLICATE).
+    let document = shipped_doc("scene-template");
+    let (_dir, out) = enrol_into_scratch("scene-template-duplicate", document, "nsfw");
+    let err = out.expect_err("duplicate enrolment must be refused");
+    assert_eq!(err.code, "BDR-DUPLICATE", "got: {}", err.message);
+}
+
+#[test]
+fn scene_instance_unadmitted_parameter_refused() {
+    // CONTROL: an instance naming a parameter the
+    // structure does not admit refuses by name
+    // (BDR-FIELD) in the relational pass.
+    let mut document = shipped_doc("act-scene");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-act-scene-bogus-parameter"));
+    obj["parameters"][0]
+        .as_object_mut()
+        .expect("parameter object")
+        .insert("name".into(), json!("bogus_parameter"));
+    let (_dir, out) = enrol_into_scratch("act-scene-bogus-parameter", document, "nsfw");
+    let err = out.expect_err("unadmitted parameter must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus_parameter"),
+        "refusal names the parameter: {}",
+        err.message
+    );
+}
+
+#[test]
+fn scene_instance_unadmitted_spec_field_refused() {
+    // CONTROL: an instance carrying a grammar_spec field
+    // outside the family's admitted dimensions refuses
+    // by name (BDR-FIELD).
+    let mut document = shipped_doc("threshold-loop-scene");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-threshold-bogus-spec"));
+    obj["grammar_spec"]
+        .as_object_mut()
+        .expect("spec object")
+        .insert("bogus_dimension".into(), json!("planted"));
+    let (_dir, out) = enrol_into_scratch("threshold-bogus-spec", document, "nsfw");
+    let err = out.expect_err("unadmitted spec field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus_dimension"),
         "refusal names the field: {}",
         err.message
     );

@@ -1004,6 +1004,53 @@ instance uses against the enrolled structure's
 vocabulary. The envelope is never widened to fit a
 strike.
 
+## The scene-template family
+
+The scene-template family's templates are sex-act
+motion grammars harvested from shipped titles under
+the originals clean-room programme's Amendment #3
+harvest (Owner ruling 2026-12-05, decision walk item
+35): a title's scene grammar — act structure,
+intensity axis, finish and payoff forms,
+synchronisation, reaction coupling — extracted from
+the holding's animation evidence as structure and
+parameters, so a scene can be authored fresh against
+the grammar without a per-title grammar rediscovery.
+A template carries the GRAMMAR only: no curve data,
+skeleton, clip, or mesh from a holding is a value in
+any document of this family; the harvest records stay
+the sources of record, named per instance.
+
+### `scene-template/1` — the scene-grammar structure
+
+`{format, id, version, provenance, sections[],
+spec_fields[], parameter_names[], procedure,
+binding_law, source_law}`. The section vocabulary an
+instance carries (grammar_spec, parameters,
+negative_register, sources), the admitted
+grammar-spec dimensions and parameter names, plus
+the procedure and the binding/source law. The
+structure carries vocabulary and law only — grammar
+values live in the instances, never here.
+
+### `act-scene/1` / `threshold-loop-scene/1` — title instances
+
+`{format, id, version, provenance,
+base_template{format, id, sha256}, title,
+grammar_spec{}, parameters[{name, form, law}],
+negative_register[], sources[{game, record, section,
+seat}], procedure}`. One title's harvested sex-act
+motion grammar: the grammar spec (the dimensions the
+harvest actually found — a dimension not found is
+omitted, never filled), the parameterizable axes
+with their harvested forms and observed ranges (a
+parameter whose range the harvest did not measure
+says so in its law), the negative register (the
+grammar's NOTs, by name), and the harvest sources of
+record. The relational pass checks every
+grammar-spec field and parameter name the instance
+uses against the enrolled structure's vocabulary.
+
 ## The haptics family (openble-ache alignment G2, 2026-12-03)
 
 The haptics family's templates are the ache haptics
