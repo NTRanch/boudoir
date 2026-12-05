@@ -951,6 +951,59 @@ verify refuses by name (`KEEPER-PIN`, `SPEC-PIN`) in the
 pipeline; field and budget violations refuse as `JOB-FIELD`
 and `BUDGET`.
 
+
+## The style-template family
+
+The style-template family's templates are deterministic
+finish templates for title art styles, enrolled under
+the template-home ruling (Owner, 2026-12-01) on the
+commission of 2026-12-04: a title's art style, measured
+from its keeper portraits by the finish census
+instrument of record (the Desperado rev5 census —
+seeded k-means palettes, tone partition, line census,
+face-crop skin, eye band, frame-band background), so a
+portrait of a NEW character can be struck in the style
+from the template alone — census → spec → strike →
+finish-gate — without a per-character style
+rediscovery. A template carries the FINISH only: no
+character's identity features, proportions, or keeper
+image is a value in any document of this family;
+keepers stay in their title trees as sources of
+record, pinned per instance by sha256.
+
+### `style-template/1` — the finish-template structure
+
+`{format, id, version, provenance, sections[],
+spec_fields[], envelope_terms[], slot_names[],
+procedure, binding_law, source_law}`. The section
+vocabulary an instance carries (census_spec,
+prompt_skeleton, negative_register,
+acceptance_envelope, sources), the admitted
+census-spec fields, envelope term names, and
+prompt-skeleton slot names, plus the procedure and
+the binding/source law. The structure carries
+vocabulary and law only — measured values live in
+the instances, never here.
+
+### `moondeep-style/1` / `strobe-style/1` — title instances
+
+`{format, id, version, provenance,
+base_template{format, id, sha256}, title, census_spec,
+prompt_skeleton{skeleton, slots[], sampler},
+negative_register[], acceptance_envelope{terms[{term,
+min, max}], law}, sources[{character, path, sha256,
+face_bbox}], procedure}`. One title's measured finish:
+the keeper census spec, the prompt skeleton with
+identity slots, the negative register (the style's
+NOTs, by name), and the acceptance envelope — the
+finish-distance gate a validation strike must land
+inside, every term the observed keeper range plus a
+stated margin. The relational pass checks every
+census-spec field, envelope term, and slot the
+instance uses against the enrolled structure's
+vocabulary. The envelope is never widened to fit a
+strike.
+
 ## The haptics family (openble-ache alignment G2, 2026-12-03)
 
 The haptics family's templates are the ache haptics

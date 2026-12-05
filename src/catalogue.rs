@@ -79,7 +79,7 @@ use crate::garment;
 use crate::native;
 
 pub const MANIFEST_FORMAT: &str = "boudoir-catalogue/1";
-pub const FAMILIES: [&str; 13] = [
+pub const FAMILIES: [&str; 14] = [
     "clothing",
     "clothing-build",
     "expression",
@@ -92,6 +92,7 @@ pub const FAMILIES: [&str; 13] = [
     "manga",
     "game-pattern",
     "kotama-style",
+    "style-template",
     "haptics",
 ];
 
