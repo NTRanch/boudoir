@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(275));
+    assert_eq!(census["checked"], json!(279));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -348,7 +348,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(275));
+    assert_eq!(a["count"], json!(279));
 }
 
 #[test]
@@ -763,14 +763,18 @@ fn cookbook_surface_present_and_valid() {
     // both cookbooks validate against their structure
     // and links; the lists, gets, and link map serve.
     let mut store = shipped();
-    for id in ["episode-voice-pass", "ache-scene-request"] {
+    for id in [
+        "episode-voice-pass",
+        "ache-scene-request",
+        "hypnosis-corruption-sidescroller-pipeline",
+    ] {
         let out = call(&mut store, "template_validate", json!({"id": id}))
             .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
         assert_eq!(out["valid"], json!(true), "{id}");
         assert_eq!(out["format"], json!("cookbook/1"), "{id}");
     }
     let list = call(&mut store, "cookbook_list", json!({})).expect("cookbook list");
-    assert_eq!(list["count"], json!(2));
+    assert_eq!(list["count"], json!(3));
     let got = call(
         &mut store,
         "cookbook_get",
@@ -779,21 +783,45 @@ fn cookbook_surface_present_and_valid() {
     .expect("cookbook get");
     assert_eq!(got["document"]["format"], json!("cookbook/1"));
     assert_eq!(got["document"]["steps"].as_array().expect("steps").len(), 3);
+    // The reconciliation landing (0.17.1) ports the
+    // pipeline-validation cookbook from the retired
+    // 217 lineage: 24 steps in its struck form (the
+    // toroei leg removed by Owner ruling 2026-12-07;
+    // no step id names it) and its links[] pins the
+    // Mind Fall ardor scaffold (G6).
+    let got = call(
+        &mut store,
+        "cookbook_get",
+        json!({"id": "hypnosis-corruption-sidescroller-pipeline"}),
+    )
+    .expect("cookbook get");
+    assert_eq!(got["document"]["format"], json!("cookbook/1"));
+    let steps = got["document"]["steps"].as_array().expect("steps");
+    assert_eq!(steps.len(), 24);
+    assert!(
+        steps
+            .iter()
+            .all(|s| !s["step_id"].as_str().expect("step id").contains("toroei")),
+        "struck leg must not reappear"
+    );
     let links = call(&mut store, "link_catalog", json!({})).expect("link catalog");
-    assert_eq!(links["count"], json!(9));
+    assert_eq!(links["count"], json!(12));
     let servers =
         call(&mut store, "link_catalog", json!({"kind": "mcp-server"})).expect("link kind filter");
-    assert_eq!(servers["count"], json!(5));
+    assert_eq!(servers["count"], json!(7));
     // The harness landing (0.15.0) adds four
     // downstream-reference link records for the
-    // ardor-placed scaffolds (T-GAME-1/2, T-MQ-1/2).
+    // ardor-placed scaffolds (T-GAME-1/2, T-MQ-1/2);
+    // the reconciliation landing (0.17.1) adds a
+    // fifth: the Mind Fall ardor scaffold, plus the
+    // boudoir and mesmer mcp-server link records.
     let scaffolds = call(
         &mut store,
         "link_catalog",
         json!({"kind": "downstream-reference"}),
     )
     .expect("link kind filter");
-    assert_eq!(scaffolds["count"], json!(4));
+    assert_eq!(scaffolds["count"], json!(5));
     let skills = call(&mut store, "skill_list", json!({})).expect("skill list");
     assert_eq!(skills["count"], json!(3));
     let skill = call(&mut store, "skill_get", json!({"id": "hypno-technique"})).expect("skill get");
