@@ -279,6 +279,18 @@ families, continuous animator-speed intensity,
 trigger-counted threshold payoff, single-scalar
 reaction ramp) enrolled (harvest scene-templates
 lane 20261205). Catalogue 266 → 269.
+0.17.0 lands the harness family
+(`nsfw-eval-suite/1`, `nsfw-game-selftest/1`): the
+Harness Programme's two NSFW content packs — T-LE-3,
+the NSFW evaluation suite pack (suite definition with
+its refusal policy pinned, synthetic estate-authored
+control cases, scorer calibration notes, no judge
+enabled), and T-GAME-3, the NSFW game selftest pack
+(age-gate and content-gate refusal checks with
+per-check assertion snippets) — plus four
+`link-record/1` records for the executable scaffolds
+the programme places in ardor (T-GAME-1, T-GAME-2,
+T-MQ-1, T-MQ-2). Catalogue 269 → 275.
 
 </details>
 
