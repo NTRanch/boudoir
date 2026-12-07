@@ -291,6 +291,18 @@ per-check assertion snippets) — plus four
 `link-record/1` records for the executable scaffolds
 the programme places in ardor (T-GAME-1, T-GAME-2,
 T-MQ-1, T-MQ-2). Catalogue 269 → 275.
+0.17.1 is the reconciliation landing (Owner
+ruling 2026-12-07: primo/origin main is canon).
+The pipeline-validation set ports from the
+retired 217-entry hatch lineage: the cookbook
+`hypnosis-corruption-sidescroller-pipeline` in
+its struck form (24 steps; the toroei leg
+removed by Owner ruling 2026-12-07, its freeze
+`2775fbce` reproduced identically on canon),
+plus the `boudoir`, `mesmer`, and
+`mind-fall-ardor-scaffold` link-records — the
+G6 scaffold pin rides inside the cookbook
+`links[]`. Catalogue 275 → 279.
 
 </details>
 
