@@ -252,6 +252,18 @@ part-kit, panel-organisation, and 2D-rig carrier
 templates carrying the studies' measured census
 statistics as calibration (tooling tranche T4,
 game-character-re-studies 20261204). Catalogue 243 → 248.
+0.15.0 lands the harness family
+(`nsfw-eval-suite/1`, `nsfw-game-selftest/1`): the
+Harness Programme's two NSFW content packs — T-LE-3,
+the NSFW evaluation suite pack (suite definition with
+its refusal policy pinned, synthetic estate-authored
+control cases, scorer calibration notes, no judge
+enabled), and T-GAME-3, the NSFW game selftest pack
+(age-gate and content-gate refusal checks with
+per-check assertion snippets) — plus four
+`link-record/1` records for the executable scaffolds
+the programme places in ardor (T-GAME-1, T-GAME-2,
+T-MQ-1, T-MQ-2). Catalogue 248 → 254.
 
 </details>
 

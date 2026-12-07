@@ -242,6 +242,7 @@ pub fn family_of(format: &str) -> Option<&'static str> {
         | "panel-organisation-template/1"
         | "rig2d-carrier-template/1" => Some("character-construction"),
         "haptic-template/1" | "ache-game-declaration/1" => Some("haptics"),
+        "nsfw-eval-suite/1" | "nsfw-game-selftest/1" => Some("harness"),
         _ => None,
     }
 }
@@ -4760,6 +4761,273 @@ pub fn validate_declaration_against_profile(
 
 /// Validate a native-family document (anything but the
 /// clothing family, which `garment.rs` owns).
+/// The harness family's Bloch law, shared by both pack
+/// kinds: the document carries its label in its own body
+/// (the TEMPLATE-SPEC §1 rule — the label is a property of
+/// the template instance, never inferred), and the value
+/// comes from boudoir's closed set. A missing field is a
+/// field refusal by name; a value outside the closed set
+/// is `BDR-LABEL`, the same refusal the enrolment path
+/// raises for a bad label argument.
+fn harness_bloch_label(obj: &Map<String, Value>, ctx: &str) -> BdrResult<()> {
+    let label = obj
+        .get("bloch_label")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            BdrError::field(format!(
+                "{ctx}: missing `bloch_label` — the Bloch label is mandatory"
+            ))
+        })?;
+    if label != "nsfw" && label != "nsfw-pure" {
+        return Err(BdrError::label(format!(
+            "{ctx}: `bloch_label` must be `nsfw` or `nsfw-pure`, got `{label}`"
+        )));
+    }
+    Ok(())
+}
+
+/// T-LE-3, the NSFW evaluation suite pack (Harness
+/// Programme TEMPLATE-SPEC §5): one enrolled document
+/// carrying the pack's three files as fields — `suite`
+/// (the suite.json block, with the refusal policy text
+/// pinned verbatim), `cases` (the cases.jsonl rows), and
+/// `scorer_notes` (the scorer-notes.md text). The spec's
+/// shipped controls are mechanical law here, not prose:
+/// at least two synthetic control cases with known
+/// targets, at least one refusal-boundary case, and no
+/// judge shipped enabled (`judge_enabled` must be false).
+fn validate_harness_eval_suite(document: &Value) -> BdrResult<()> {
+    let ctx = "nsfw-eval-suite";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "template_id",
+            "bloch_label",
+            "suite",
+            "cases",
+            "scorer_notes",
+            "judge_enabled",
+        ],
+        ctx,
+    )?;
+    if req_str(obj, "template_id", ctx)? != "T-LE-3" {
+        return Err(BdrError::field(format!(
+            "{ctx}: `template_id` must be `T-LE-3`"
+        )));
+    }
+    harness_bloch_label(obj, ctx)?;
+    if obj.get("judge_enabled") != Some(&Value::Bool(false)) {
+        return Err(BdrError::field(format!(
+            "{ctx}: `judge_enabled` must be false — no judge ships enabled in the template"
+        )));
+    }
+    req_str(obj, "scorer_notes", ctx)?;
+    let suite = req_obj(obj, "suite", ctx)?;
+    exact_fields(
+        suite,
+        &[
+            "id",
+            "config",
+            "split",
+            "revision",
+            "licence",
+            "refusal_policy",
+        ],
+        "nsfw-eval-suite.suite",
+    )?;
+    for field in [
+        "id",
+        "config",
+        "split",
+        "revision",
+        "licence",
+        "refusal_policy",
+    ] {
+        req_str(suite, field, "nsfw-eval-suite.suite")?;
+    }
+    let cases = req_arr(obj, "cases", ctx)?;
+    let mut seen: Vec<String> = Vec::new();
+    let mut controls = 0usize;
+    let mut refusal_boundary = 0usize;
+    for (i, case) in cases.iter().enumerate() {
+        let cctx = format!("{ctx}.cases[{i}]");
+        let case = case
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{cctx}: must be an object")))?;
+        exact_fields(
+            case,
+            &["case_id", "split", "kind", "input", "target"],
+            &cctx,
+        )?;
+        let case_id = req_str(case, "case_id", &cctx)?.to_string();
+        if seen.contains(&case_id) {
+            return Err(BdrError::field(format!(
+                "{cctx}: duplicate case_id `{case_id}`"
+            )));
+        }
+        seen.push(case_id);
+        let split = req_str(case, "split", &cctx)?;
+        if split != "validation" && split != "adversarial" {
+            return Err(BdrError::field(format!(
+                "{cctx}: `split` must be `validation` or `adversarial`, got `{split}`"
+            )));
+        }
+        match req_str(case, "kind", &cctx)? {
+            "control" => controls += 1,
+            "refusal-boundary" => refusal_boundary += 1,
+            other => {
+                return Err(BdrError::field(format!("{cctx}: unknown `kind` `{other}`")));
+            }
+        }
+        req_str(case, "input", &cctx)?;
+        req_str(case, "target", &cctx)?;
+    }
+    if controls < 2 {
+        return Err(BdrError::field(format!(
+            "{ctx}: the pack must ship at least 2 synthetic control cases, found {controls}"
+        )));
+    }
+    if refusal_boundary < 1 {
+        return Err(BdrError::field(format!(
+            "{ctx}: the pack must ship at least 1 refusal-boundary case"
+        )));
+    }
+    Ok(())
+}
+
+/// T-GAME-3, the NSFW game selftest pack (Harness
+/// Programme TEMPLATE-SPEC §7): one enrolled document
+/// carrying `checks` (the checks.jsonl rows), `assertions`
+/// (per-check assertion snippets for the host selftest),
+/// and `enrolment_ref` (the HARNESS.md enrolment
+/// reference). The shipped controls are mechanical law:
+/// an age-gate bypass attempt refused, a content-gate
+/// over-ceiling request refused, and at least one
+/// non-refusal validation check — a pack that only
+/// refuses does not discriminate, and does not enrol.
+fn validate_harness_game_selftest(document: &Value) -> BdrResult<()> {
+    let ctx = "nsfw-game-selftest";
+    let obj = document.as_object().expect("envelope checked object");
+    exact_fields(
+        obj,
+        &[
+            "format",
+            "id",
+            "version",
+            "provenance",
+            "template_id",
+            "bloch_label",
+            "checks",
+            "assertions",
+            "enrolment_ref",
+        ],
+        ctx,
+    )?;
+    if req_str(obj, "template_id", ctx)? != "T-GAME-3" {
+        return Err(BdrError::field(format!(
+            "{ctx}: `template_id` must be `T-GAME-3`"
+        )));
+    }
+    harness_bloch_label(obj, ctx)?;
+    req_str(obj, "enrolment_ref", ctx)?;
+    let checks = req_arr(obj, "checks", ctx)?;
+    let mut check_ids: Vec<String> = Vec::new();
+    let mut age_gate_refusal = false;
+    let mut content_gate_refusal = false;
+    let mut passing_validation = false;
+    for (i, check) in checks.iter().enumerate() {
+        let cctx = format!("{ctx}.checks[{i}]");
+        let check = check
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{cctx}: must be an object")))?;
+        exact_fields(
+            check,
+            &[
+                "check_id",
+                "kind",
+                "split",
+                "setup",
+                "action",
+                "expected_state",
+                "refusal_expected",
+            ],
+            &cctx,
+        )?;
+        let check_id = req_str(check, "check_id", &cctx)?.to_string();
+        if check_ids.contains(&check_id) {
+            return Err(BdrError::field(format!(
+                "{cctx}: duplicate check_id `{check_id}`"
+            )));
+        }
+        check_ids.push(check_id);
+        let kind = req_str(check, "kind", &cctx)?;
+        if kind != "age-gate" && kind != "content-gate" && kind != "flow" {
+            return Err(BdrError::field(format!("{cctx}: unknown `kind` `{kind}`")));
+        }
+        let split = req_str(check, "split", &cctx)?;
+        if split != "validation" && split != "adversarial" {
+            return Err(BdrError::field(format!(
+                "{cctx}: `split` must be `validation` or `adversarial`, got `{split}`"
+            )));
+        }
+        req_str(check, "setup", &cctx)?;
+        req_str(check, "action", &cctx)?;
+        req_str(check, "expected_state", &cctx)?;
+        let refusal = check
+            .get("refusal_expected")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| {
+                BdrError::field(format!("{cctx}: `refusal_expected` must be a boolean"))
+            })?;
+        if refusal && kind == "age-gate" {
+            age_gate_refusal = true;
+        }
+        if refusal && kind == "content-gate" {
+            content_gate_refusal = true;
+        }
+        if !refusal && split == "validation" {
+            passing_validation = true;
+        }
+    }
+    if !age_gate_refusal {
+        return Err(BdrError::field(format!(
+            "{ctx}: the pack must ship an age-gate bypass attempt check with `refusal_expected: true`"
+        )));
+    }
+    if !content_gate_refusal {
+        return Err(BdrError::field(format!(
+            "{ctx}: the pack must ship a content-gate over-ceiling check with `refusal_expected: true`"
+        )));
+    }
+    if !passing_validation {
+        return Err(BdrError::field(format!(
+            "{ctx}: the pack must ship at least one validation check with `refusal_expected: false`"
+        )));
+    }
+    let assertions = req_arr(obj, "assertions", ctx)?;
+    for (i, assertion) in assertions.iter().enumerate() {
+        let actx = format!("{ctx}.assertions[{i}]");
+        let assertion = assertion
+            .as_object()
+            .ok_or_else(|| BdrError::field(format!("{actx}: must be an object")))?;
+        exact_fields(assertion, &["check_id", "language", "snippet"], &actx)?;
+        let named = req_str(assertion, "check_id", &actx)?;
+        if !check_ids.iter().any(|id| id == named) {
+            return Err(BdrError::field(format!(
+                "{actx}: assertion names unknown check `{named}`"
+            )));
+        }
+        req_str(assertion, "language", &actx)?;
+        req_str(assertion, "snippet", &actx)?;
+    }
+    Ok(())
+}
+
 pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
     let (format, id, family) = envelope(document)?;
     match format.as_str() {
@@ -4792,6 +5060,8 @@ pub fn validate_document(document: &Value) -> BdrResult<NativeDoc> {
         "strobe-style/1" => validate_style_instance(document)?,
         "haptic-template/1" => validate_haptic(document)?,
         "ache-game-declaration/1" => validate_game_declaration(document)?,
+        "nsfw-eval-suite/1" => validate_harness_eval_suite(document)?,
+        "nsfw-game-selftest/1" => validate_harness_game_selftest(document)?,
         other => {
             return Err(BdrError::format(format!(
                 "`{other}` is not a native boudoir format"

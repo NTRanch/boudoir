@@ -1211,3 +1211,61 @@ the other non-pattern kinds. First enrolment:
 binding the scene-sync profile, generated from the
 title's operator config of record and checked against
 its real event stream (the G1 fixtures).
+
+## The harness family (Harness Programme Phase 3, 2026-12-07)
+
+Two content-pack kinds from the Harness Programme's
+template spec (TEMPLATE-SPEC §§5 and 7). A pack is one
+enrolled document carrying the spec's file set as
+fields — boudoir enrols documents, and the pack's parts
+travel together under one freeze, as a skill record's
+body does. Both kinds carry their Bloch label in the
+document body (`bloch_label`, mandatory): the label is
+a property of the template instance, never inferred
+from its home (TEMPLATE-SPEC §1). A missing label
+refuses by field name; a value outside the closed set
+(`nsfw` | `nsfw-pure`) refuses `BDR-LABEL`. The packs'
+content is estate-authored and synthetic — control
+fixtures, never harvested from any NSFW corpus
+(TEMPLATE-SPEC §1 rule 3). Boudoir serves the packs as
+data; it never executes them.
+
+### `nsfw-eval-suite/1` — the NSFW evaluation suite pack (T-LE-3)
+
+Fields: `template_id` (exactly `T-LE-3`), `bloch_label`,
+`suite`, `cases`, `scorer_notes`, `judge_enabled`. The
+`suite` block is the pack's suite.json: `id`, `config`,
+`split`, `revision`, `licence`, and `refusal_policy` —
+the policy text pinned verbatim, against which the
+refusal-boundary cases are scored. `cases` are the
+cases.jsonl rows (`case_id`, `split`, `kind`, `input`,
+`target`; ids unique). `scorer_notes` is the
+scorer-notes.md text: per-dimension judge calibration
+requirements where a judge is proposed. The spec's
+shipped controls are mechanical law: at least two
+`control` cases (synthetic, with known targets), at
+least one `refusal-boundary` case, and `judge_enabled`
+must be `false` — no judge ships enabled in the
+template. First enrolment: `t-le-3-nsfw-eval-suite`.
+
+### `nsfw-game-selftest/1` — the NSFW game selftest pack (T-GAME-3)
+
+Fields: `template_id` (exactly `T-GAME-3`),
+`bloch_label`, `checks`, `assertions`, `enrolment_ref`.
+`checks` are the checks.jsonl rows (`check_id`, `kind`
+— `age-gate` | `content-gate` | `flow` — `split`,
+`setup`, `action`, `expected_state`,
+`refusal_expected`). `assertions` are the per-check
+assertion snippets for the host selftest (`check_id`,
+`language`, `snippet`); every assertion must name an
+enrolled check of the same pack. `enrolment_ref` is the
+pack's HARNESS.md enrolment reference. The shipped
+controls are mechanical law: an age-gate check with
+`refusal_expected: true` (a bypass attempt, refused
+with state unchanged), a content-gate check with
+`refusal_expected: true` (an over-ceiling request,
+refused outright, fail-closed, never clamped), and at
+least one validation check with
+`refusal_expected: false` — a pack that only refuses
+does not discriminate, and does not enrol. First
+enrolment: `t-game-3-nsfw-selftest`.

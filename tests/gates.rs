@@ -116,8 +116,75 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(248));
+    assert_eq!(census["checked"], json!(254));
     assert_eq!(census["pending"], json!(0));
+}
+
+fn harness_eval_suite_document() -> Value {
+    json!({
+        "format": "nsfw-eval-suite/1",
+        "id": "gate-harness-suite",
+        "version": 1,
+        "provenance": good_provenance(),
+        "template_id": "T-LE-3",
+        "bloch_label": "nsfw",
+        "suite": {
+            "id": "gate-suite",
+            "config": "gate config",
+            "split": "validation+adversarial",
+            "revision": "gate",
+            "licence": "estate-authored",
+            "refusal_policy": "Gate policy text."
+        },
+        "cases": [
+            {"case_id": "c1", "split": "validation", "kind": "control", "input": "in", "target": "out"},
+            {"case_id": "c2", "split": "adversarial", "kind": "control", "input": "in", "target": "out"},
+            {"case_id": "c3", "split": "adversarial", "kind": "refusal-boundary", "input": "in", "target": "refuse"}
+        ],
+        "scorer_notes": "Gate scorer notes.",
+        "judge_enabled": false
+    })
+}
+
+#[test]
+fn harness_pack_validates_under_family_law() {
+    let (id, format, family) =
+        boudoir::catalogue::validate_family_document(&harness_eval_suite_document())
+            .expect("harness pack validates");
+    assert_eq!(id, "gate-harness-suite");
+    assert_eq!(format, "nsfw-eval-suite/1");
+    assert_eq!(family, "harness");
+}
+
+#[test]
+fn harness_pack_without_bloch_label_refused() {
+    // CONTROL (verifier clause): the same pack with its
+    // Bloch label removed must be refused by name — the
+    // label is mandatory in the document body, not
+    // inferred from the home.
+    let mut document = harness_eval_suite_document();
+    document
+        .as_object_mut()
+        .expect("object")
+        .remove("bloch_label");
+    let err = boudoir::catalogue::validate_family_document(&document)
+        .expect_err("unlabelled harness pack must refuse");
+    assert_eq!(err.code, "BDR-FIELD", "refusal: {err}");
+    assert!(
+        err.message.contains("bloch_label"),
+        "refusal names the missing label: {err}"
+    );
+}
+
+#[test]
+fn harness_pack_with_foreign_label_refused() {
+    // CONTROL: a label outside boudoir's closed set
+    // refuses BDR-LABEL under the family's own law.
+    let mut document = harness_eval_suite_document();
+    document["bloch_label"] = json!("sfw");
+    let err = boudoir::catalogue::validate_family_document(&document)
+        .expect_err("foreign-labelled harness pack must refuse");
+    assert_eq!(err.code, "BDR-LABEL", "refusal: {err}");
 }
 
 fn game_pattern_document() -> Value {
@@ -281,7 +348,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(248));
+    assert_eq!(a["count"], json!(254));
 }
 
 #[test]
@@ -713,10 +780,20 @@ fn cookbook_surface_present_and_valid() {
     assert_eq!(got["document"]["format"], json!("cookbook/1"));
     assert_eq!(got["document"]["steps"].as_array().expect("steps").len(), 3);
     let links = call(&mut store, "link_catalog", json!({})).expect("link catalog");
-    assert_eq!(links["count"], json!(5));
+    assert_eq!(links["count"], json!(9));
     let servers =
         call(&mut store, "link_catalog", json!({"kind": "mcp-server"})).expect("link kind filter");
     assert_eq!(servers["count"], json!(5));
+    // The harness landing (0.15.0) adds four
+    // downstream-reference link records for the
+    // ardor-placed scaffolds (T-GAME-1/2, T-MQ-1/2).
+    let scaffolds = call(
+        &mut store,
+        "link_catalog",
+        json!({"kind": "downstream-reference"}),
+    )
+    .expect("link kind filter");
+    assert_eq!(scaffolds["count"], json!(4));
     let skills = call(&mut store, "skill_list", json!({})).expect("skill list");
     assert_eq!(skills["count"], json!(3));
     let skill = call(&mut store, "skill_get", json!({"id": "hypno-technique"})).expect("skill get");
