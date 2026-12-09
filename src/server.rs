@@ -80,8 +80,8 @@ fn tool_definitions() -> Vec<Tool> {
     let specs: Vec<(&str, &str, serde_json::Map<String, Value>)> = vec![
         (
             "catalogue_list",
-            "List catalogue entries (id, family, format, freeze hash, provenance, Bloch content label, status). Pending enrolments are listed with their named source. Optional `family` filter: clothing | expression | character-spec | interaction | evidence | cookbook | skill.",
-            schema(&[("family", s())], &[]),
+            "List catalogue entries. Default `mode: \"index\"` returns the compact routing index (id, family, format, Bloch content label, status) — the full entry, freeze hash and provenance included, is one catalogue_get away. `mode: \"full\"` returns the full summaries (freeze hash, provenance, pending source). Optional `family` filter: clothing | expression | character-spec | interaction | evidence | cookbook | skill.",
+            schema(&[("family", s()), ("mode", s())], &[]),
         ),
         (
             "catalogue_get",

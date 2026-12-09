@@ -2490,3 +2490,48 @@ fn device_profile_v2_tampered_read_refused() {
         .expect_err("tampered freeze must be refused");
     assert_eq!(err.code, "BDR-FREEZE", "got: {}", err.message);
 }
+
+#[test]
+fn catalogue_list_index_default_and_full_mode() {
+    // S2 (CCR study, 2026-12-08): the default view is the
+    // compact index; `mode: "full"` is the historical
+    // summary listing; an index id resolves through
+    // catalogue_get with matching identity (negative
+    // control); an unknown mode is a params refusal.
+    let mut store = shipped();
+    let index = call(&mut store, "catalogue_list", json!({})).expect("index list");
+    assert_eq!(index["mode"], json!("index"));
+    assert_eq!(index["count"], json!(279));
+    let entries = index["entries"].as_array().expect("index entries");
+    assert_eq!(entries.len(), 279);
+    for e in entries {
+        for key in ["id", "family", "format", "content_label", "status"] {
+            assert!(e.get(key).is_some(), "index entry missing {key}: {e}");
+        }
+        for key in ["sha256", "provenance", "pending_source"] {
+            assert!(e.get(key).is_none(), "index entry carries {key}: {e}");
+        }
+    }
+    let full = call(&mut store, "catalogue_list", json!({"mode": "full"})).expect("full list");
+    assert!(full.get("mode").is_none(), "full view carries no mode key");
+    assert_eq!(full["count"], json!(279));
+    let full_entries = full["entries"].as_array().expect("full entries");
+    for e in full_entries {
+        assert!(e.get("sha256").is_some(), "full entry missing sha256: {e}");
+        assert!(
+            e.get("provenance").is_some(),
+            "full entry missing provenance: {e}"
+        );
+    }
+    // Negative control: an id taken from the index resolves
+    // via catalogue_get with the same identity.
+    let probe_id = entries[0]["id"].as_str().expect("index id").to_string();
+    let probe_family = entries[0]["family"].clone();
+    let got = call(&mut store, "catalogue_get", json!({"id": probe_id})).expect("get");
+    assert_eq!(got["id"], json!(probe_id));
+    assert_eq!(got["family"], probe_family);
+    // Unknown mode refuses as a params failure.
+    let err = call(&mut store, "catalogue_list", json!({"mode": "everything"}))
+        .expect_err("unknown mode must be refused");
+    assert_eq!(err.code, "BDR-PARAMS", "got: {}", err.message);
+}

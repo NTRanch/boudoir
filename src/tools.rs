@@ -78,7 +78,43 @@ fn entry_summary(entry: &crate::catalogue::Entry) -> Value {
     })
 }
 
+/// The two `catalogue_list` views. `Index` is the default:
+/// the compact routing view (identity + routing fields
+/// only — no freeze hash, no provenance; the full entry is
+/// one `catalogue_get` away). `Full` is the historical
+/// summary listing, byte-for-byte unchanged.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListMode {
+    Index,
+    Full,
+}
+
+fn list_mode(args: &Map<String, Value>) -> Result<ListMode, Failure> {
+    match args.get("mode") {
+        None | Some(Value::Null) => Ok(ListMode::Index),
+        Some(Value::String(m)) if m == "index" => Ok(ListMode::Index),
+        Some(Value::String(m)) if m == "full" => Ok(ListMode::Full),
+        Some(Value::String(m)) => Err(Failure::params(format!(
+            "unknown mode `{m}`; modes are: index, full"
+        ))),
+        Some(_) => Err(Failure::params(
+            "argument `mode` must be a string".to_string(),
+        )),
+    }
+}
+
+fn entry_index(entry: &crate::catalogue::Entry) -> Value {
+    json!({
+        "id": entry.id,
+        "family": entry.family,
+        "format": entry.format,
+        "content_label": entry.content_label,
+        "status": entry.status,
+    })
+}
+
 fn catalogue_list(store: &Store, args: &Map<String, Value>) -> ToolResult {
+    let mode = list_mode(args)?;
     let family = match args.get("family") {
         None | Some(Value::Null) => None,
         Some(v) => {
@@ -94,13 +130,20 @@ fn catalogue_list(store: &Store, args: &Map<String, Value>) -> ToolResult {
             Some(f.to_string())
         }
     };
-    let entries: Vec<Value> = store
+    let filtered = store
         .entries()
         .iter()
-        .filter(|e| family.as_deref().is_none_or(|f| e.family == f))
-        .map(entry_summary)
-        .collect();
-    Ok(json!({"count": entries.len(), "entries": entries}))
+        .filter(|e| family.as_deref().is_none_or(|f| e.family == f));
+    match mode {
+        ListMode::Full => {
+            let entries: Vec<Value> = filtered.map(entry_summary).collect();
+            Ok(json!({"count": entries.len(), "entries": entries}))
+        }
+        ListMode::Index => {
+            let entries: Vec<Value> = filtered.map(entry_index).collect();
+            Ok(json!({"count": entries.len(), "mode": "index", "entries": entries}))
+        }
+    }
 }
 
 fn catalogue_get(store: &Store, args: &Map<String, Value>) -> ToolResult {
