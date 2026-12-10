@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(254));
+    assert_eq!(census["checked"], json!(255));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -348,7 +348,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(254));
+    assert_eq!(a["count"], json!(255));
 }
 
 #[test]
@@ -780,20 +780,22 @@ fn cookbook_surface_present_and_valid() {
     assert_eq!(got["document"]["format"], json!("cookbook/1"));
     assert_eq!(got["document"]["steps"].as_array().expect("steps").len(), 3);
     let links = call(&mut store, "link_catalog", json!({})).expect("link catalog");
-    assert_eq!(links["count"], json!(9));
+    assert_eq!(links["count"], json!(10));
     let servers =
         call(&mut store, "link_catalog", json!({"kind": "mcp-server"})).expect("link kind filter");
     assert_eq!(servers["count"], json!(5));
     // The harness landing (0.15.0) adds four
     // downstream-reference link records for the
-    // ardor-placed scaffolds (T-GAME-1/2, T-MQ-1/2).
+    // ardor-placed scaffolds (T-GAME-1/2, T-MQ-1/2);
+    // the wannier MCP Apps enrolment (2026-12-09,
+    // id wannier-mcp-apps) adds a fifth.
     let scaffolds = call(
         &mut store,
         "link_catalog",
         json!({"kind": "downstream-reference"}),
     )
     .expect("link kind filter");
-    assert_eq!(scaffolds["count"], json!(4));
+    assert_eq!(scaffolds["count"], json!(5));
     let skills = call(&mut store, "skill_list", json!({})).expect("skill list");
     assert_eq!(skills["count"], json!(3));
     let skill = call(&mut store, "skill_get", json!({"id": "hypno-technique"})).expect("skill get");
