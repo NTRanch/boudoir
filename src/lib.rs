@@ -22,6 +22,7 @@
 //! only — no wannier content or examples flow in, and
 //! nothing of boudoir's flows back.
 
+pub mod app;
 pub mod buildfmt;
 pub mod canonical;
 pub mod catalogue;
