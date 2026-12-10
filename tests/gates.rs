@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(279));
+    assert_eq!(census["checked"], json!(280));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -348,7 +348,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(279));
+    assert_eq!(a["count"], json!(280));
 }
 
 #[test]
@@ -805,7 +805,7 @@ fn cookbook_surface_present_and_valid() {
         "struck leg must not reappear"
     );
     let links = call(&mut store, "link_catalog", json!({})).expect("link catalog");
-    assert_eq!(links["count"], json!(12));
+    assert_eq!(links["count"], json!(13));
     let servers =
         call(&mut store, "link_catalog", json!({"kind": "mcp-server"})).expect("link kind filter");
     assert_eq!(servers["count"], json!(7));
@@ -815,13 +815,15 @@ fn cookbook_surface_present_and_valid() {
     // the reconciliation landing (0.17.1) adds a
     // fifth: the Mind Fall ardor scaffold, plus the
     // boudoir and mesmer mcp-server link records.
+    // The Mobbin section-tour landing adds a sixth:
+    // the ranch-section-tour template link record.
     let scaffolds = call(
         &mut store,
         "link_catalog",
         json!({"kind": "downstream-reference"}),
     )
     .expect("link kind filter");
-    assert_eq!(scaffolds["count"], json!(5));
+    assert_eq!(scaffolds["count"], json!(6));
     let skills = call(&mut store, "skill_list", json!({})).expect("skill list");
     assert_eq!(skills["count"], json!(3));
     let skill = call(&mut store, "skill_get", json!({"id": "hypno-technique"})).expect("skill get");

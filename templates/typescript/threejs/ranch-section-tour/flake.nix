@@ -24,7 +24,7 @@
         license = "Apache-2.0";
         name = "ranch-section-tour";
         path = "templates/typescript/threejs/ranch-section-tour";
-        revision = "119d3a8712a216304cfa5f228f4a93cbe5c8d010";
+        revision = "63f8460b0afb9cf4bd696692c92d10c19068b59a";
         source = "estate-authored";
         useCase = "ranch-section-tour";
       };
