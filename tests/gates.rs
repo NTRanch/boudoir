@@ -2503,9 +2503,9 @@ fn catalogue_list_index_default_and_full_mode() {
     let mut store = shipped();
     let index = call(&mut store, "catalogue_list", json!({})).expect("index list");
     assert_eq!(index["mode"], json!("index"));
-    assert_eq!(index["count"], json!(279));
+    assert_eq!(index["count"], json!(280));
     let entries = index["entries"].as_array().expect("index entries");
-    assert_eq!(entries.len(), 279);
+    assert_eq!(entries.len(), 280);
     for e in entries {
         for key in ["id", "family", "format", "content_label", "status"] {
             assert!(e.get(key).is_some(), "index entry missing {key}: {e}");
@@ -2516,7 +2516,7 @@ fn catalogue_list_index_default_and_full_mode() {
     }
     let full = call(&mut store, "catalogue_list", json!({"mode": "full"})).expect("full list");
     assert!(full.get("mode").is_none(), "full view carries no mode key");
-    assert_eq!(full["count"], json!(279));
+    assert_eq!(full["count"], json!(280));
     let full_entries = full["entries"].as_array().expect("full entries");
     for e in full_entries {
         assert!(e.get("sha256").is_some(), "full entry missing sha256: {e}");
