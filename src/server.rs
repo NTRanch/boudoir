@@ -17,16 +17,19 @@
 //! as protocol errors (`-32602`); domain failures —
 //! refusals, missing state — return as `isError` content
 //! carrying the stable code as compact JSON. Success
-//! payloads are pretty JSON text content.
+//! payloads are pretty JSON text content, mirrored in
+//! `structuredContent` under the tool's declared
+//! `outputSchema` (capability doc §5).
 
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ExtensionCapabilities,
-    Implementation, InitializeResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
-    ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
-    ResourceContents, ServerCapabilities, Tool,
+    Implementation, InitializeResult, ListPromptsResult, ListResourceTemplatesResult,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ResourceContents,
+    ServerCapabilities, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -36,18 +39,36 @@ use crate::app;
 use crate::catalogue::Store;
 use crate::tools;
 
-const INSTRUCTIONS: &str = "Boudoir — the NTRanch NSFW template registry and resolution server, \
-    wannier's twin for adult production workflows. Templates are field-strict canonical-JSON \
-    artefacts with freeze hashes, manifest-grade provenance, and Bloch content labels. The \
-    catalogue lists, fetches, validates, resolves (the clothing family's measurement binding), \
-    and enrols templates under governance: no provenance, no enrolment; a tampered freeze is a \
-    refusal, never a warning. Pending entries are named slots whose source workflow has not \
-    landed — they are listed honestly and refused by name on read. The cookbook surface serves \
-    declarative multi-server step plans (cookbook_list / cookbook_get), estate skill documents \
-    (skill_list / skill_get), and the cross-server link map (link_catalog): cookbooks are \
-    served as data and never executed here, a cookbook step addressed to ache is a request \
-    record only, and a link grants no authority. NSFW-pure content lives here and never \
-    crosses to the SFW side.";
+/// Server instructions, redrafted per the capability
+/// doc (docs/capabilities.md section 1): 1,454 chars
+/// total, first line 202 chars — under the 250-char
+/// first-line ceiling a deferred client truncates at.
+const INSTRUCTIONS: &str = concat!(
+    "List before you fetch in boudoir, the NTRanch NSFW template catalogue: ",
+    "catalogue_list first (index mode), then catalogue_get, cookbook_get, or ",
+    "skill_get by the exact id it returned \u{2014} never invent an id.\n",
+    "Boudoir is the catalogue of record for NTRanch workflow and content ",
+    "templates: field-strict canonical-JSON templates with freeze hashes, ",
+    "manifest-grade provenance, and Bloch content labels. Cookbooks ",
+    "(cookbook_list / cookbook_get) and estate skill records (skill_list / ",
+    "skill_get) are catalogue citizens on the same law, and link_catalog is ",
+    "the cross-server link map.\n",
+    "Validate with template_validate; resolve only clothing-family templates ",
+    "with template_resolve (id plus a body-parameters/1 document) \u{2014} other ",
+    "families refuse by name (BDR-RESOLVE-UNSUPPORTED).\n",
+    "Enrol only through template_enrol, with manifest-grade provenance ",
+    "(source_workflow, record, date) and a Bloch content label (nsfw | ",
+    "nsfw-pure | sfw): no provenance, no enrolment. Enrolment is the only ",
+    "write; every other tool is a read.\n",
+    "If the material is not NTRanch catalogue material, do not call boudoir ",
+    "at all. Cookbooks are served as data and never executed here, and a link ",
+    "grants no authority.\n",
+    "Read every refusal by name \u{2014} BDR-PENDING, BDR-FREEZE, BDR-PROVENANCE, ",
+    "BDR-FORMAT \u{2014} and stop: a pending entry is an honestly listed slot whose ",
+    "source workflow has not landed, and a tampered freeze is a refusal, ",
+    "never a warning.\n",
+    "NSFW-pure content lives here and never crosses to the SFW side."
+);
 
 fn s() -> Value {
     json!({"type": "string"})
@@ -76,8 +97,152 @@ fn schema(props: &[(&str, Value)], required: &[&str]) -> serde_json::Map<String,
     map
 }
 
+/// The read profile (capability doc section 3): the nine
+/// pure reads / deterministic computations.
+fn read_annotations() -> ToolAnnotations {
+    ToolAnnotations::from_raw(None, Some(true), Some(false), Some(true), Some(false))
+}
+
+/// The write profile (capability doc section 3):
+/// `template_enrol`, the surface's sole write — additive
+/// only, not idempotent (a blind retry meets the
+/// duplicate refusal), closed world.
+fn write_annotations() -> ToolAnnotations {
+    ToolAnnotations::from_raw(None, Some(false), Some(false), Some(false), Some(false))
+}
+
+/// One entry of a full summary listing (the `entry_summary`
+/// shape in `tools.rs`): the freeze hash is null on a
+/// pending entry, so its type admits null.
+fn entry_summary_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "family": {"type": "string"},
+            "format": {"type": "string"},
+            "sha256": {"type": ["string", "null"]},
+            "content_label": {"enum": ["nsfw", "nsfw-pure", "sfw"]},
+            "status": {"type": "string"},
+            "provenance": {},
+            "pending_source": {"type": ["string", "null"]}
+        },
+        "required": ["id", "family", "format", "content_label", "status"]
+    })
+}
+
+/// The freeze-verified fetch shape (`catalogue_get` and,
+/// through `get_by_format`, `cookbook_get` / `skill_get`):
+/// the document body stays an open object — it is governed
+/// by its family's own format law, not by this schema.
+fn fetch_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "family": {"type": "string"},
+            "format": {"type": "string"},
+            "sha256": {"type": ["string", "null"]},
+            "content_label": {"enum": ["nsfw", "nsfw-pure", "sfw"]},
+            "provenance": {},
+            "document": {"type": "object"}
+        },
+        "required": ["id", "sha256", "document"]
+    })
+}
+
+/// Declare one tool's `outputSchema`, pinned from its
+/// handler's actual return in `tools.rs` (capability doc
+/// section 5, corrected where the doc's sketch diverged
+/// from the return: `template_enrol` reports
+/// `freeze_sha256`, and `link_catalog` returns `links`,
+/// not `entries`).
+fn output_schema_for(name: &str) -> serde_json::Map<String, Value> {
+    let summary = entry_summary_schema();
+    let schema = match name {
+        "catalogue_list" => json!({
+            "type": "object",
+            "properties": {
+                "count": {"type": "integer"},
+                "mode": {"enum": ["index", "full"]},
+                "entries": {"type": "array", "items": summary}
+            },
+            "required": ["count", "entries"]
+        }),
+        "catalogue_get" | "cookbook_get" | "skill_get" => fetch_schema(),
+        "cookbook_list" | "skill_list" => json!({
+            "type": "object",
+            "properties": {
+                "count": {"type": "integer"},
+                "entries": {"type": "array", "items": summary}
+            },
+            "required": ["count", "entries"]
+        }),
+        "template_validate" => json!({
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "format": {"type": "string"},
+                "family": {"type": "string"},
+                "freeze_sha256": {"type": "string"},
+                "valid": {"const": true}
+            },
+            "required": ["id", "freeze_sha256", "valid"]
+        }),
+        "template_enrol" => json!({
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "family": {"type": "string"},
+                "format": {"type": "string"},
+                "freeze_sha256": {"type": "string"},
+                "status": {"const": "enrolled"},
+                "fulfilled_pending": {"type": "boolean"}
+            },
+            "required": ["id", "freeze_sha256", "status"]
+        }),
+        // The resolved document itself: a loose envelope —
+        // the garment formats have their own law in
+        // FORMATS.md and are not duplicated here.
+        "template_resolve" => json!({
+            "type": "object",
+            "properties": {
+                "format": {"enum": ["resolved-garment/1", "resolved-hair/1"]},
+                "template": {"type": "object"},
+                "body": {"type": "object"},
+                "parameters": {"type": "object"}
+            },
+            "required": ["format", "template", "body"]
+        }),
+        "link_catalog" => json!({
+            "type": "object",
+            "properties": {
+                "count": {"type": "integer"},
+                "links": {"type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "sha256": {"type": ["string", "null"]},
+                        "content_label": {"enum": ["nsfw", "nsfw-pure", "sfw"]},
+                        "document": {"type": "object"}
+                    },
+                    "required": ["id", "document"]
+                }}
+            },
+            "required": ["count", "links"]
+        }),
+        other => panic!("no output schema pinned for tool `{other}`"),
+    };
+    schema
+        .as_object()
+        .cloned()
+        .expect("output schemas are objects")
+}
+
 /// The tool catalog: hand-written raw schemas (no
 /// schemars), one entry per tool in `tools::dispatch`.
+/// Every tool carries its section-3 annotation profile
+/// and its section-5 `outputSchema`.
 fn tool_definitions() -> Vec<Tool> {
     let specs: Vec<(&str, &str, serde_json::Map<String, Value>)> = vec![
         (
@@ -148,6 +313,12 @@ fn tool_definitions() -> Vec<Tool> {
             tool.name = name.into();
             tool.description = Some(description.into());
             tool.input_schema = Arc::new(input_schema);
+            tool.annotations = Some(if name == "template_enrol" {
+                write_annotations()
+            } else {
+                read_annotations()
+            });
+            tool.output_schema = Some(Arc::new(output_schema_for(name)));
             if name == "catalogue_list" {
                 tool.meta = Some(app::tool_ui_meta());
             }
@@ -214,6 +385,27 @@ impl ServerHandler for BoudoirServer {
         })
     }
 
+    /// No prompts exist: an empty list is the truthful
+    /// answer, not `-32601` (capability doc section 6,
+    /// gap 4). The `prompts` capability stays undeclared.
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, ErrorData> {
+        Ok(ListPromptsResult::default())
+    }
+
+    /// No resource templates exist (the one resource is a
+    /// fixed URI): an empty list, not `-32601`.
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        Ok(ListResourceTemplatesResult::default())
+    }
+
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
@@ -265,10 +457,16 @@ impl ServerHandler for BoudoirServer {
         })
         .await;
         match outcome {
-            Ok(Ok(payload)) => Ok(CallToolResult::success(vec![ContentBlock::text(
-                serde_json::to_string_pretty(&payload).unwrap_or_default(),
-            )])
-            .into()),
+            Ok(Ok(payload)) => {
+                // The payload is already a structured value;
+                // mirror it as structuredContent alongside the
+                // pretty text (capability doc section 5).
+                let mut result = CallToolResult::success(vec![ContentBlock::text(
+                    serde_json::to_string_pretty(&payload).unwrap_or_default(),
+                )]);
+                result.structured_content = Some(payload);
+                Ok(result.into())
+            }
             Ok(Err(failure)) if failure.is_params => {
                 Err(ErrorData::invalid_params(failure.message, None))
             }
@@ -283,6 +481,46 @@ impl ServerHandler for BoudoirServer {
                 format!("tool task failed: {join}"),
                 None,
             )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instructions_match_the_capability_doc_counts() {
+        // docs/capabilities.md section 1: 1,454 chars
+        // total, first line 202 (ceiling 250).
+        assert_eq!(INSTRUCTIONS.chars().count(), 1_454);
+        let first = INSTRUCTIONS.lines().next().expect("first line");
+        assert_eq!(first.chars().count(), 202);
+    }
+
+    #[test]
+    fn every_tool_carries_its_annotation_profile() {
+        let tools = tool_definitions();
+        assert_eq!(tools.len(), 10);
+        for tool in &tools {
+            let a = tool.annotations.as_ref().expect("annotations set");
+            assert_eq!(a.open_world_hint, Some(false), "{}", tool.name);
+            assert_eq!(a.destructive_hint, Some(false), "{}", tool.name);
+            if tool.name.as_ref() == "template_enrol" {
+                assert_eq!(a.read_only_hint, Some(false));
+                assert_eq!(a.idempotent_hint, Some(false));
+            } else {
+                assert_eq!(a.read_only_hint, Some(true), "{}", tool.name);
+                assert_eq!(a.idempotent_hint, Some(true), "{}", tool.name);
+            }
+        }
+    }
+
+    #[test]
+    fn every_tool_declares_an_output_schema() {
+        for tool in tool_definitions() {
+            let schema = tool.output_schema.as_ref().expect("outputSchema set");
+            assert_eq!(schema.get("type"), Some(&json!("object")), "{}", tool.name);
         }
     }
 }
