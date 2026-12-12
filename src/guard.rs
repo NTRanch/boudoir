@@ -21,9 +21,13 @@
 //!   process stay up, so a probe can continue with modern frames
 //! - unknown methods → `-32601`, answered here so the message text
 //!   matches the baseline exactly; only `server/discover`,
-//!   `tools/list`, `resources/list`, and shape-validated
+//!   `tools/list`, `resources/list`, `prompts/list`,
+//!   `resources/templates/list`, and shape-validated
 //!   `tools/call` / `resources/read` frames are forwarded to
-//!   the SDK
+//!   the SDK. The two empty-list methods forward so the
+//!   handler can answer them with empty lists (the server
+//!   has no prompts and no resource templates) instead of
+//!   the guard's `-32601`
 //! - `ping` carrying the modern era's `_meta` fields → answered
 //!   here with an empty result: ping is a stateless liveness
 //!   check, and the SDK has no ping handler — a forwarded modern
@@ -178,9 +182,11 @@ fn classify(line: &[u8]) -> Action {
                 .map_or(Value::Null, |v| Value::String(v.to_string()));
             Action::Respond(unsupported_version_frame(id, requested))
         }
-        "server/discover" | "tools/list" | "resources/list" => {
-            Action::Forward(normalize_params(value))
-        }
+        "server/discover"
+        | "tools/list"
+        | "resources/list"
+        | "prompts/list"
+        | "resources/templates/list" => Action::Forward(normalize_params(value)),
         "ping" => {
             if ping_is_modern(&value) {
                 Action::Respond(json!({"jsonrpc": "2.0", "id": id, "result": {}}))
@@ -531,6 +537,8 @@ mod tests {
             "{\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_projects\",\"arguments\":{},\"_meta\":{}}}",
             "{\"id\":5,\"method\":\"resources/list\",\"params\":{\"_meta\":{}}}",
             "{\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://boudoir/catalogue-browser\",\"_meta\":{}}}",
+            "{\"id\":7,\"method\":\"prompts/list\",\"params\":{\"_meta\":{}}}",
+            "{\"id\":8,\"method\":\"resources/templates/list\",\"params\":{\"_meta\":{}}}",
         ] {
             match classify_str(frame) {
                 Action::Forward(_) => {}

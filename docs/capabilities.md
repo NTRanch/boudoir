@@ -11,6 +11,18 @@
   - Live probe basis: `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, plus read-only `tools/call` checks on `catalogue_list`, `cookbook_list`, and `skill_list`. No write tool was called.
   - **BLOCH LAW note:** boudoir is an NTRanch-tree server; this doc describes its surface only and renders no catalogue content beyond the field shapes §3/§5 need as evidence.
 - **Scope:** this doc is descriptive and prescriptive only; it changes no code.
+- **Update (2026-12-11, feature lane `pax/boudoir-mcp-features-20261211`,
+  off origin/main 5b8ef64):** gaps 1–4 below are LANDED on that branch —
+  annotations on 10/10 tools, the §1 redraft wired into `get_info`
+  (verified live: 1,454 chars, first line 202, 7 lines), `structuredContent`
+  mirrored at the `call_tool` wrapper with `outputSchema` declared on
+  10/10 tools, and `prompts/list` + `resources/templates/list` answering
+  empty lists (the era guard now forwards both methods to the handler).
+  Two §5 sketches were corrected against actual handler returns at
+  implementation time: `template_enrol` reports `freeze_sha256` (not
+  `sha256`) plus `fulfilled_pending`, and `link_catalog` returns
+  `{count, links}` (not `{count, entries}`). Gap 5 is carried, not cured
+  (see its updated entry).
 
 ---
 
@@ -109,7 +121,8 @@
 
 ## 1. Instructions
 
-- **Current state: present, but shaped wrong.**
+- **Current state (pre-landing; the §1 redraft is now wired on
+  `pax/boudoir-mcp-features-20261211`): present, but shaped wrong.**
   - A live `server/discover` against the installed server returns an `instructions` string of **977 chars on a single line** — so its first line is also 977 chars, over the 250-char first-line ceiling: a client showing only the first 250 chars of a deferred server's first line cuts the string mid-sentence, inside the freeze/provenance rule.
   - In source, `get_info` (`src/server.rs`, `impl ServerHandler for BoudoirServer`) sets `info.instructions = Some(INSTRUCTIONS.to_string())`; the `INSTRUCTIONS` const is the same single-paragraph text.
   - The content itself is good — governance, pending, cookbook, and lane rules are all present. The defect is shape (one line), not substance, plus two missing operational rules the redraft adds: list-before-fetch with exact ids, and validate/resolve call rules.
@@ -247,7 +260,7 @@
 
 ## 3. Per-tool annotations
 
-- **Source:** live `tools/list` against the installed server — **10 tools**, and **none carries an `annotations` object at all**.
+- **Source:** live `tools/list` against the installed server — **10 tools**, and **none carries an `annotations` object at all**. (On the feature branch all 10 now carry the profiles below; verified by live probe of the branch build.)
   - In source, `tool_definitions()` (`src/server.rs`) builds each `Tool::default()` and sets only name, description, and input schema (plus, on the apps lineage, the `_meta.ui` link on `catalogue_list`). No annotation is set anywhere.
   - Every current value below is therefore **unset → spec default**, and the defaults invert reality for nine of the ten tools (see the verdict).
 - **Cite:** [MCP — Tools (annotations)](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
@@ -338,7 +351,8 @@
 
 ## 5. Structured-output candidates
 
-- **The finding:**
+- **The finding (pre-landing; cured on the feature branch — `outputSchema`
+  10/10 and `structuredContent` on every success result, live-probed):**
   - No tool declares an `outputSchema` (live `tools/list`: 0 of 10).
   - No tested call returns `structuredContent`: live `catalogue_list`, `cookbook_list`, and `skill_list` calls return a single text block only (result keys: `resultType`, `content`, `isError`).
   - In source, `call_tool` (`src/server.rs`) serialises every success payload as pretty-printed JSON **text** (`ContentBlock::text(serde_json::to_string_pretty(&payload))`). The payloads are already structured values in `src/tools.rs` — they are flattened to text at the envelope, exactly where a `structuredContent` copy would cost nothing.
@@ -389,20 +403,22 @@
 
 ## 6. Gaps summary — the backlog this doc creates, ordered by value
 
-- **1. No annotations on any of the 10 tools.**
+- **1. No annotations on any of the 10 tools. — LANDED on
+  `pax/boudoir-mcp-features-20261211` (annotations 10/10, live-probed).**
   - The highest-leverage gap: spec defaults (readOnly F / destructive T / openWorld T) present nine pure reads and computations as destructive open-world writes, indistinguishable from `template_enrol`, the surface's only write.
   - A client applying the spec's defaults-plus-hints logic will gate the catalogue browser's reads as if they enrolled templates — or, worse, learn to ignore the hints on this server entirely.
   - Fix: set the two §3 profiles in `tool_definitions()` (`src/server.rs`). Declaration only, no behaviour change.
-- **2. `instructions` is a single 977-char line.**
+- **2. `instructions` is a single 977-char line. — LANDED on the feature
+  branch (§1 redraft wired; live: 1,454 chars, first line 202).**
   - The string exists and its content is sound, but its first line is 977 chars — over the 250-char first-line ceiling, so a deferred-client truncation cuts it mid-rule.
   - Fix: replace the `INSTRUCTIONS` const with the §1 redraft (1,454 chars total, first line 202). Draft only in this doc; landing it is a code act on its own commission.
-- **3. `outputSchema` declared on 0 of 10 tools, and no `structuredContent` on any result.**
+- **3. `outputSchema` declared on 0 of 10 tools, and no `structuredContent` on any result. — LANDED on the feature branch (10/10 declared; `structuredContent` mirrored at the wrapper and byte-equal to the text payload on every probed call).**
   - Every success payload is already a structured value in `src/tools.rs`, flattened to pretty JSON text in `call_tool`.
   - Fix: attach the payload as `structuredContent` in the `call_tool` wrapper and declare the §5 schemas, `catalogue_list` and the fetch trio first. Pure envelope work against existing behaviour.
-- **4. `prompts/list` and `resources/templates/list` answer `-32601` instead of empty lists.**
+- **4. `prompts/list` and `resources/templates/list` answer `-32601` instead of empty lists. — LANDED on the feature branch: the era guard forwards both methods and the handler returns empty lists; the root cause was the guard's forward list, not only the handler.**
   - The server has no prompts and no resource templates; an empty list is the truthful answer, and an error reads as a broken server to a probing client.
   - Fix: implement both list methods returning empty lists in the handler. No capability declaration changes — `prompts` stays undeclared; this is about the methods' manners, not a new surface.
-- **5. DIVERGENCE — the installed 0.19.0 surface is not reproducible from main.**
+- **5. DIVERGENCE — the installed 0.19.0 surface is not reproducible from main. — CARRIED, not cured by the feature lane (per its work order). Updated state, verified firsthand 2026-12-11: the lineage half is cured on main — origin/main (5b8ef64) now contains the Apps merge (0.19.0, `src/app.rs`, resources + UI extension) and the catalogue-index mode via the 2026-12-10 fleet main sweep, so current main reproduces the installed surface's declarations. What remains carried: the installed `/opt/boudoir` binary predates the feature branch, and `server.json` still carries the 0.18.0 version note — an /opt refresh and identity restamp are a landing act, not this lane's.**
   - The installed build carries the catalogue-browser App (resources + UI extension declarations, `src/app.rs`, the `_meta.ui` link on `catalogue_list`) and `catalogue_list`'s `mode` argument (index/full). On main (0.17.1), `get_info` enables tools only, there is no `src/app.rs`, and `catalogue_list` has no `mode`.
   - The Apps parts exist on `pax/boudoir-apps-20261209` and the index mode on `pax/catalogue-index-mode-20261208` (0.18.0); neither lineage is main.
   - A rebuild from main silently drops the extensions declaration, the board resource, the `_meta.ui` link, and the index mode while the card and specs keep advertising 0.19.0.
