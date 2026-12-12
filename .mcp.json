@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "boudoir": {
+      "command": "/opt/boudoir/bin/boudoir",
+      "args": []
+    }
+  }
+}
