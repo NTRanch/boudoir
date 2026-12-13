@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(281));
+    assert_eq!(census["checked"], json!(282));
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -348,7 +348,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(281));
+    assert_eq!(a["count"], json!(282));
 }
 
 #[test]
@@ -805,7 +805,7 @@ fn cookbook_surface_present_and_valid() {
         "struck leg must not reappear"
     );
     let links = call(&mut store, "link_catalog", json!({})).expect("link catalog");
-    assert_eq!(links["count"], json!(14));
+    assert_eq!(links["count"], json!(15));
     let servers =
         call(&mut store, "link_catalog", json!({"kind": "mcp-server"})).expect("link kind filter");
     assert_eq!(servers["count"], json!(7));
@@ -820,13 +820,16 @@ fn cookbook_surface_present_and_valid() {
     // The Salvo template enrolment (2026-12-12)
     // adds a seventh: the wannier-mcp-salvo-server
     // template link record.
+    // The Warp template enrolment (2026-12-12,
+    // fw-warp) adds an eighth: the warp web-service
+    // template link record.
     let scaffolds = call(
         &mut store,
         "link_catalog",
         json!({"kind": "downstream-reference"}),
     )
     .expect("link kind filter");
-    assert_eq!(scaffolds["count"], json!(7));
+    assert_eq!(scaffolds["count"], json!(8));
     let skills = call(&mut store, "skill_list", json!({})).expect("skill list");
     assert_eq!(skills["count"], json!(3));
     let skill = call(&mut store, "skill_get", json!({"id": "hypno-technique"})).expect("skill get");
@@ -2506,9 +2509,9 @@ fn catalogue_list_index_default_and_full_mode() {
     let mut store = shipped();
     let index = call(&mut store, "catalogue_list", json!({})).expect("index list");
     assert_eq!(index["mode"], json!("index"));
-    assert_eq!(index["count"], json!(281));
+    assert_eq!(index["count"], json!(282));
     let entries = index["entries"].as_array().expect("index entries");
-    assert_eq!(entries.len(), 281);
+    assert_eq!(entries.len(), 282);
     for e in entries {
         for key in ["id", "family", "format", "content_label", "status"] {
             assert!(e.get(key).is_some(), "index entry missing {key}: {e}");
@@ -2519,7 +2522,7 @@ fn catalogue_list_index_default_and_full_mode() {
     }
     let full = call(&mut store, "catalogue_list", json!({"mode": "full"})).expect("full list");
     assert!(full.get("mode").is_none(), "full view carries no mode key");
-    assert_eq!(full["count"], json!(281));
+    assert_eq!(full["count"], json!(282));
     let full_entries = full["entries"].as_array().expect("full entries");
     for e in full_entries {
         assert!(e.get("sha256").is_some(), "full entry missing sha256: {e}");
