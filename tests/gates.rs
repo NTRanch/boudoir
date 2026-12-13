@@ -116,7 +116,7 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(293)); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore)
+    assert_eq!(census["checked"], json!(294)); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore) // fw-tauri enrolment (W3 Tauri lane, 2026-12-13) total 293 -> 294.
     assert_eq!(census["pending"], json!(0));
 }
 
@@ -348,7 +348,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(293)); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore)
+    assert_eq!(a["count"], json!(294)); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore) // fw-tauri enrolment (W3 Tauri lane, 2026-12-13) total 293 -> 294.
 }
 
 #[test]
@@ -805,7 +805,7 @@ fn cookbook_surface_present_and_valid() {
         "struck leg must not reappear"
     );
     let links = call(&mut store, "link_catalog", json!({})).expect("link catalog");
-    assert_eq!(links["count"], json!(26)); // 22 + 4 fw link records (W2 merges lane, 2026-12-13)
+    assert_eq!(links["count"], json!(27)); // 22 + 4 fw link records (W2 merges lane, 2026-12-13) // fw-tauri enrolment (W3 Tauri lane, 2026-12-13) link records 26 -> 27.
     let servers =
         call(&mut store, "link_catalog", json!({"kind": "mcp-server"})).expect("link kind filter");
     assert_eq!(servers["count"], json!(7));
@@ -830,7 +830,7 @@ fn cookbook_surface_present_and_valid() {
         json!({"kind": "downstream-reference"}),
     )
     .expect("link kind filter");
-    assert_eq!(scaffolds["count"], json!(19)); // 15 + 4 fw downstream-reference records (W2 merges lane, 2026-12-13)
+    assert_eq!(scaffolds["count"], json!(20)); // 15 + 4 fw downstream-reference records (W2 merges lane, 2026-12-13) // fw-tauri enrolment (W3 Tauri lane, 2026-12-13) downstream-reference 19 -> 20.
     let skills = call(&mut store, "skill_list", json!({})).expect("skill list");
     assert_eq!(skills["count"], json!(3));
     let skill = call(&mut store, "skill_get", json!({"id": "hypno-technique"})).expect("skill get");
@@ -2510,9 +2510,9 @@ fn catalogue_list_index_default_and_full_mode() {
     let mut store = shipped();
     let index = call(&mut store, "catalogue_list", json!({})).expect("index list");
     assert_eq!(index["mode"], json!("index"));
-    assert_eq!(index["count"], json!(293)); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore)
+    assert_eq!(index["count"], json!(294)); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore) // fw-tauri enrolment (W3 Tauri lane, 2026-12-13) total 293 -> 294.
     let entries = index["entries"].as_array().expect("index entries");
-    assert_eq!(entries.len(), 293); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore)
+    assert_eq!(entries.len(), 294); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore) // fw-tauri enrolment (W3 Tauri lane, 2026-12-13) total 293 -> 294.
     for e in entries {
         for key in ["id", "family", "format", "content_label", "status"] {
             assert!(e.get(key).is_some(), "index entry missing {key}: {e}");
@@ -2523,7 +2523,7 @@ fn catalogue_list_index_default_and_full_mode() {
     }
     let full = call(&mut store, "catalogue_list", json!({"mode": "full"})).expect("full list");
     assert!(full.get("mode").is_none(), "full view carries no mode key");
-    assert_eq!(full["count"], json!(293)); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore)
+    assert_eq!(full["count"], json!(294)); // 293 total / W2 merges lane, 2026-12-13: 289 + 4 fw enrolments (leptos, dioxus, yew, sycamore) // fw-tauri enrolment (W3 Tauri lane, 2026-12-13) total 293 -> 294.
     let full_entries = full["entries"].as_array().expect("full entries");
     for e in full_entries {
         assert!(e.get("sha256").is_some(), "full entry missing sha256: {e}");
