@@ -12,12 +12,17 @@
 //! The catalogue lives in one directory (a
 //! `boudoir-catalogue/1` manifest plus `templates/`).
 //! Resolution order for the catalogue root:
-//! `--catalogue <dir>`, else `$BOUDOIR_CATALOGUE`, else a
-//! `./catalogue` beside the working directory when one is
-//! present, else `<home>/catalogue`. The home defaults to
-//! `$BOUDOIR_HOME`, else `$HOME/.local/share/boudoir`.
+//! `--catalogue <dir>`, else `$BOUDOIR_CATALOGUE`, else the
+//! `catalogue` key of the XDG config file
+//! (`$XDG_CONFIG_HOME/boudoir/boudoir.toml`, else
+//! `~/.config/boudoir/boudoir.toml`; `--config <path>` names a
+//! different file), else a `./catalogue` beside the working
+//! directory when one is present, else `<home>/catalogue`.
+//! The home resolves as `--home`, else `$BOUDOIR_HOME`, else
+//! the config file's `home` key, else
+//! `$HOME/.local/share/boudoir`.
 //!
-//! Usage: `boudoir [--home <dir>] [--catalogue <dir>]`.
+//! Usage: `boudoir [--home <dir>] [--catalogue <dir>] [--config <path>]`.
 
 #![forbid(unsafe_code)]
 
@@ -41,12 +46,53 @@ const DUPLEX_BUFFER_BYTES: usize = 1024 * 1024;
 struct Args {
     home: Option<String>,
     catalogue: Option<String>,
+    config: Option<String>,
+}
+
+/// The XDG config file's recognised keys. Unknown keys are
+/// refused (a typo must not silently drop a setting).
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileConfig {
+    home: Option<String>,
+    catalogue: Option<String>,
+}
+
+/// Where the config file lives: an explicit `--config` path
+/// wins, else `$XDG_CONFIG_HOME/boudoir/boudoir.toml`, else
+/// `~/.config/boudoir/boudoir.toml`.
+fn config_path(explicit: Option<&str>) -> Option<std::path::PathBuf> {
+    if let Some(path) = explicit {
+        return Some(std::path::PathBuf::from(path));
+    }
+    let base = match std::env::var("XDG_CONFIG_HOME") {
+        Ok(dir) if !dir.is_empty() => std::path::PathBuf::from(dir),
+        _ => std::path::PathBuf::from(std::env::var("HOME").ok()?).join(".config"),
+    };
+    Some(base.join("boudoir").join("boudoir.toml"))
+}
+
+/// Load the config file when one exists. A missing file is not
+/// an error; a malformed file is.
+fn load_file_config(explicit: Option<&str>) -> Result<FileConfig, String> {
+    let Some(path) = config_path(explicit) else {
+        return Ok(FileConfig::default());
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(FileConfig::default());
+        }
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    toml::from_str(&text).map_err(|e| format!("cannot parse {}: {e}", path.display()))
 }
 
 fn parse_args(args: &[String]) -> Option<Args> {
     let mut parsed = Args {
         home: None,
         catalogue: None,
+        config: None,
     };
     let mut i = 0;
     while i < args.len() {
@@ -54,6 +100,10 @@ fn parse_args(args: &[String]) -> Option<Args> {
             "--home" => {
                 i += 1;
                 parsed.home = Some(args.get(i)?.clone());
+            }
+            "--config" => {
+                i += 1;
+                parsed.config = Some(args.get(i)?.clone());
             }
             "--catalogue" => {
                 i += 1;
@@ -69,10 +119,15 @@ fn parse_args(args: &[String]) -> Option<Args> {
     Some(parsed)
 }
 
-/// The default server home: `$BOUDOIR_HOME`, else
-/// `$HOME/.local/share/boudoir`.
-fn default_dir() -> std::path::PathBuf {
+/// The server home: `--home`, else `$BOUDOIR_HOME`, else the
+/// config file's `home` key, else `$HOME/.local/share/boudoir`.
+fn default_dir(file: &FileConfig) -> std::path::PathBuf {
     if let Ok(dir) = std::env::var("BOUDOIR_HOME")
+        && !dir.is_empty()
+    {
+        return std::path::PathBuf::from(dir);
+    }
+    if let Some(dir) = &file.home
         && !dir.is_empty()
     {
         return std::path::PathBuf::from(dir);
@@ -86,11 +141,20 @@ fn default_dir() -> std::path::PathBuf {
 
 /// The catalogue root, per the resolution order in the
 /// module docs.
-fn catalogue_root(args: &Args, home_dir: &std::path::Path) -> std::path::PathBuf {
+fn catalogue_root(
+    args: &Args,
+    home_dir: &std::path::Path,
+    file: &FileConfig,
+) -> std::path::PathBuf {
     if let Some(dir) = &args.catalogue {
         return std::path::PathBuf::from(dir);
     }
     if let Ok(dir) = std::env::var("BOUDOIR_CATALOGUE")
+        && !dir.is_empty()
+    {
+        return std::path::PathBuf::from(dir);
+    }
+    if let Some(dir) = &file.catalogue
         && !dir.is_empty()
     {
         return std::path::PathBuf::from(dir);
@@ -161,11 +225,18 @@ fn main() -> ExitCode {
     let Some(args) = parse_args(&args) else {
         return ExitCode::from(2);
     };
+    let file = match load_file_config(args.config.as_deref()) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("boudoir: config: {e}");
+            return ExitCode::from(2);
+        }
+    };
     let home_dir = match &args.home {
         Some(dir) => std::path::PathBuf::from(dir),
-        None => default_dir(),
+        None => default_dir(&file),
     };
-    let root = catalogue_root(&args, &home_dir);
+    let root = catalogue_root(&args, &home_dir, &file);
     let store = match Store::open(&root) {
         Ok(store) => store,
         Err(e) => {
@@ -214,6 +285,18 @@ mod tests {
         assert_eq!(parsed.catalogue.as_deref(), Some("/tmp/x"));
         assert_eq!(parsed.home.as_deref(), Some("/tmp/y"));
         assert!(parse_args(&["--bogus".to_string()]).is_none());
+        let with_config = parse_args(&["--config".to_string(), "/tmp/c.toml".to_string()])
+            .expect("config arg");
+        assert_eq!(with_config.config.as_deref(), Some("/tmp/c.toml"));
         assert!(parse_args(&["--home".to_string()]).is_none());
+    }
+
+    #[test]
+    fn file_config_parses_and_refuses_unknown_keys() {
+        let cfg: FileConfig =
+            toml::from_str("home = \"/h\"\ncatalogue = \"/h/catalogue\"\n").expect("parse");
+        assert_eq!(cfg.home.as_deref(), Some("/h"));
+        assert_eq!(cfg.catalogue.as_deref(), Some("/h/catalogue"));
+        assert!(toml::from_str::<FileConfig>("bogus = 1\n").is_err());
     }
 }
