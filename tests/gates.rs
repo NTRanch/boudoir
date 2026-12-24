@@ -116,8 +116,40 @@ fn shipped_catalogue_conforms() {
     let store = shipped();
     let census = store.validate_all();
     assert_eq!(census["ok"], json!(true), "census: {census}");
-    assert_eq!(census["checked"], json!(316)); // 316 total: 306 + 10 fw link records (JS frameworks tranche 1, 2026-12-16)
+    assert_eq!(census["checked"], json!(321)); // 321 total: 316 + 5 character-construction (reconciliation landing, 2026-12-24)
     assert_eq!(census["pending"], json!(0));
+}
+
+#[test]
+fn unknown_family_refused_by_name() {
+    // The family vocabulary is closed: a manifest entry
+    // whose family the binary does not know refuses the
+    // whole open, naming the family. This is the refusal
+    // the character-construction drift was caught by
+    // (reconciliation landing, 2026-12-24); it stays — a
+    // genuinely unknown family must keep refusing.
+    let dir = temp_dir("unknown-family");
+    copy_tree(Path::new("catalogue"), &dir);
+    let manifest_path = dir.join("catalogue.json");
+    let mut manifest: Value =
+        serde_json::from_str(&fs::read_to_string(&manifest_path).expect("read manifest"))
+            .expect("manifest parses");
+    manifest["entries"][0]["family"] = json!("bogus-family");
+    fs::write(
+        &manifest_path,
+        serde_json::to_string(&manifest).expect("serialize manifest"),
+    )
+    .expect("write manifest");
+    match Store::open(&dir) {
+        Ok(_) => panic!("unknown family must refuse the open"),
+        Err(err) => {
+            let msg = format!("{err}");
+            assert!(
+                msg.contains("unknown family `bogus-family`"),
+                "refusal names the family: {msg}"
+            );
+        }
+    }
 }
 
 fn harness_eval_suite_document() -> Value {
@@ -348,7 +380,7 @@ fn twin_run_list_byte_identical() {
     let a = call(&mut store, "catalogue_list", json!({})).expect("list a");
     let b = call(&mut store, "catalogue_list", json!({})).expect("list b");
     assert_eq!(to_canonical_json(&a), to_canonical_json(&b));
-    assert_eq!(a["count"], json!(316)); // 316 total: 306 + 10 fw link records (JS frameworks tranche 1, 2026-12-16)
+    assert_eq!(a["count"], json!(321)); // 321 total: 316 + 5 character-construction (reconciliation landing, 2026-12-24)
 }
 
 #[test]
@@ -1622,6 +1654,105 @@ const HAPTIC_PROFILE_IDS: [&str; 18] = [
 ];
 
 #[test]
+fn charcon_templates_enrolled_and_valid() {
+    // The character-construction structure and all four
+    // mechanism templates are enrolled in the shipped
+    // catalogue under the `nsfw` label and validate
+    // through the tool surface.
+    let mut store = shipped();
+    for (id, format) in [
+        ("character-construction", "character-construction/1"),
+        ("corrective-layer-template", "corrective-layer-template/1"),
+        ("part-kit-template", "part-kit-template/1"),
+        (
+            "panel-organisation-template",
+            "panel-organisation-template/1",
+        ),
+        ("rig2d-carrier-template", "rig2d-carrier-template/1"),
+    ] {
+        let out = call(&mut store, "template_validate", json!({"id": id}))
+            .unwrap_or_else(|e| panic!("{id} validates: {}", e.message));
+        assert_eq!(out["valid"], json!(true), "{id}");
+        assert_eq!(out["family"], json!("character-construction"), "{id}");
+        let (_, document) = store.get_document(id).expect("document reads");
+        assert_eq!(document["format"], json!(format), "{id}");
+    }
+}
+
+#[test]
+fn charcon_template_duplicate_refused() {
+    // CONTROL: re-enrolling the enrolled structure
+    // refuses by name (BDR-DUPLICATE).
+    let document = shipped_doc("character-construction");
+    let (_dir, out) = enrol_into_scratch("charcon-duplicate", document, "nsfw");
+    let err = out.expect_err("duplicate enrolment must be refused");
+    assert_eq!(err.code, "BDR-DUPLICATE", "got: {}", err.message);
+}
+
+#[test]
+fn charcon_instance_unadmitted_term_refused() {
+    // CONTROL: an instance naming a gate term the
+    // structure does not admit refuses by name
+    // (BDR-FIELD) in the relational pass.
+    let mut document = shipped_doc("corrective-layer-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-charcon-bogus-term"));
+    obj["gate"]["terms"][0]
+        .as_object_mut()
+        .expect("term object")
+        .insert("term".into(), json!("bend_battery.bogus"));
+    let (_dir, out) = enrol_into_scratch("charcon-bogus-term", document, "nsfw");
+    let err = out.expect_err("unadmitted gate term must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bend_battery.bogus"),
+        "refusal names the term: {}",
+        err.message
+    );
+}
+
+#[test]
+fn charcon_instance_unadmitted_spec_field_refused() {
+    // CONTROL: an instance carrying a spec field outside
+    // the structure's admitted vocabulary refuses by
+    // name (BDR-FIELD).
+    let mut document = shipped_doc("corrective-layer-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-charcon-bogus-spec"));
+    obj["spec"]
+        .as_object_mut()
+        .expect("spec object")
+        .insert("bogus_section".into(), json!("x"));
+    let (_dir, out) = enrol_into_scratch("charcon-bogus-spec", document, "nsfw");
+    let err = out.expect_err("unadmitted spec field must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus_section"),
+        "refusal names the field: {}",
+        err.message
+    );
+}
+
+#[test]
+fn charcon_instance_unadmitted_kind_refused() {
+    // CONTROL: an instance naming a template kind the
+    // structure does not admit refuses by name
+    // (BDR-FIELD) in the relational pass.
+    let mut document = shipped_doc("corrective-layer-template");
+    let obj = document.as_object_mut().expect("object");
+    obj.insert("id".into(), json!("gate-charcon-bogus-kind"));
+    obj.insert("template_kind".into(), json!("bogus-kind"));
+    let (_dir, out) = enrol_into_scratch("charcon-bogus-kind", document, "nsfw");
+    let err = out.expect_err("unadmitted template kind must be refused");
+    assert_eq!(err.code, "BDR-FIELD", "got: {}", err.message);
+    assert!(
+        err.message.contains("bogus-kind"),
+        "refusal names the kind: {}",
+        err.message
+    );
+}
+
+#[test]
 fn haptics_enrolments_present_and_valid() {
     // The structure and all 18 character profiles are
     // enrolled; each profile validates against the
@@ -2510,9 +2641,9 @@ fn catalogue_list_index_default_and_full_mode() {
     let mut store = shipped();
     let index = call(&mut store, "catalogue_list", json!({})).expect("index list");
     assert_eq!(index["mode"], json!("index"));
-    assert_eq!(index["count"], json!(316)); // 316 total: 306 + 10 fw link records (JS frameworks tranche 1, 2026-12-16)
+    assert_eq!(index["count"], json!(321)); // 321 total: 316 + 5 character-construction (reconciliation landing, 2026-12-24)
     let entries = index["entries"].as_array().expect("index entries");
-    assert_eq!(entries.len(), 316); // 316 total: 306 + 10 fw link records (JS frameworks tranche 1, 2026-12-16)
+    assert_eq!(entries.len(), 321); // 321 total: 316 + 5 character-construction (reconciliation landing, 2026-12-24)
     for e in entries {
         for key in ["id", "family", "format", "content_label", "status"] {
             assert!(e.get(key).is_some(), "index entry missing {key}: {e}");
@@ -2523,7 +2654,7 @@ fn catalogue_list_index_default_and_full_mode() {
     }
     let full = call(&mut store, "catalogue_list", json!({"mode": "full"})).expect("full list");
     assert!(full.get("mode").is_none(), "full view carries no mode key");
-    assert_eq!(full["count"], json!(316)); // 316 total: 306 + 10 fw link records (JS frameworks tranche 1, 2026-12-16)
+    assert_eq!(full["count"], json!(321)); // 321 total: 316 + 5 character-construction (reconciliation landing, 2026-12-24)
     let full_entries = full["entries"].as_array().expect("full entries");
     for e in full_entries {
         assert!(e.get("sha256").is_some(), "full entry missing sha256: {e}");
