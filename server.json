@@ -8,8 +8,8 @@
       },
       "io.github.NTRanch/boudoir/generated-from": {
         "date": "2026-12-24",
-        "generator": "gunsmith 0.15.0",
-        "sourceCommit": "4105e51"
+        "generator": "gunsmith 0.16.0",
+        "sourceCommit": "343b443"
       },
       "io.github.NTRanch/identity": {
         "cratesIo": "https://crates.io/users/NTRanch",
