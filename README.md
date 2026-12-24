@@ -303,6 +303,18 @@ plus the `boudoir`, `mesmer`, and
 `mind-fall-ardor-scaffold` link-records — the
 G6 scaffold pin rides inside the cookbook
 `links[]`. Catalogue 275 → 279.
+0.20.0 is the character-construction
+reconciliation landing: the family developed
+on the template-flakes line (its 0.14.0) lands
+on canon whole — the family law
+(`character-construction/1`), the structure
+plus the four mechanism templates
+(corrective-layer, part-kit,
+panel-organisation, 2D-rig carrier) carrying
+the game-character studies' measured census
+statistics as calibration (tooling tranche
+T4, game-character-re-studies 20261204).
+Catalogue 316 → 321.
 
 </details>
 
