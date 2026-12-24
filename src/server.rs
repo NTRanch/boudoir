@@ -247,22 +247,22 @@ fn tool_definitions() -> Vec<Tool> {
     let specs: Vec<(&str, &str, serde_json::Map<String, Value>)> = vec![
         (
             "catalogue_list",
-            "List catalogue entries. Default `mode: \"index\"` returns the compact routing index (id, family, format, Bloch content label, status) — the full entry, freeze hash and provenance included, is one catalogue_get away. `mode: \"full\"` returns the full summaries (freeze hash, provenance, pending source). Optional `family` filter: clothing | expression | character-spec | interaction | evidence | cookbook | skill.",
+            "List catalogue entries. `mode: \"index\"` (default): routing index (id, family, format, Bloch content label, status). `mode: \"full\"`: summaries (freeze hash, provenance, pending source). Optional `family` filter: clothing | expression | character-spec | interaction | evidence | cookbook | skill.",
             schema(&[("family", s()), ("mode", s())], &[]),
         ),
         (
             "catalogue_get",
-            "Fetch one enrolled template document by id, freeze-verified against the manifest. A pending entry is refused by name (BDR-PENDING); a tampered document is refused (BDR-FREEZE).",
+            "Fetch one enrolled template by id, freeze-verified against the manifest. Pending refused by name (BDR-PENDING); tampered refused (BDR-FREEZE).",
             schema(&[("id", s())], &["id"]),
         ),
         (
             "template_validate",
-            "Validate a template document under its family's law (field-strict envelope, provenance, bounds) and report its freeze hash — pass `document`, or pass `id` to validate an enrolled entry against the manifest.",
+            "Validate a template under its family's law (field-strict envelope, provenance, bounds); report its freeze hash. Pass `document`, or `id` for an enrolled entry.",
             schema(&[("document", o()), ("id", s())], &[]),
         ),
         (
             "template_resolve",
-            "Bind an enrolled clothing-family template to a body-parameters/1 document under an optional parameter assignment, emitting the resolved document (resolved-garment/1 | resolved-hair/1). Pure and deterministic. Other families refuse by name (BDR-RESOLVE-UNSUPPORTED).",
+            "Bind an enrolled clothing-family template to a body-parameters/1 document, optional assignment applied; emits resolved-garment/1 | resolved-hair/1. Pure, deterministic; other families refuse by name (BDR-RESOLVE-UNSUPPORTED).",
             schema(
                 &[("id", s()), ("body", o()), ("assignment", o())],
                 &["id", "body"],
@@ -270,7 +270,7 @@ fn tool_definitions() -> Vec<Tool> {
         ),
         (
             "template_enrol",
-            "Governed enrolment: validate a template document, compute its freeze hash, and enter it in the catalogue. Requires manifest-grade provenance (source_workflow, record, date) and a Bloch content label (nsfw | nsfw-pure | sfw); an unprovenanced template is refused by name (BDR-PROVENANCE). A pending slot of the same id and family is fulfilled by the enrolment.",
+            "Governed enrolment: validate a template, compute its freeze hash, catalogue it. Requires manifest-grade provenance (source_workflow, record, date) and a Bloch label (nsfw | nsfw-pure | sfw); unprovenanced refused (BDR-PROVENANCE). Fulfils a pending slot of the same id/family.",
             schema(
                 &[
                     ("document", o()),
@@ -287,7 +287,7 @@ fn tool_definitions() -> Vec<Tool> {
         ),
         (
             "cookbook_get",
-            "Fetch one enrolled cookbook by id, freeze-verified against the manifest. The cookbook is served as data and is NEVER executed by this server; a client or operator executes its steps through the target servers under their own gates. An id that is not a cookbook is refused by name (BDR-FORMAT).",
+            "Fetch one enrolled cookbook by id, freeze-verified against the manifest. Served as data, NEVER executed here; clients execute steps via target servers under their own gates. Non-cookbook id refused (BDR-FORMAT).",
             schema(&[("id", s())], &["id"]),
         ),
         (
@@ -297,12 +297,12 @@ fn tool_definitions() -> Vec<Tool> {
         ),
         (
             "skill_get",
-            "Fetch one enrolled skill record by id, freeze-verified against the manifest: title, trigger/scope summary, dependencies, and the document body, served as data. An id that is not a skill record is refused by name (BDR-FORMAT).",
+            "Fetch one enrolled skill record by id, freeze-verified — title, trigger/scope summary, dependencies, body; served as data. Non-skill id refused by name (BDR-FORMAT).",
             schema(&[("id", s())], &["id"]),
         ),
         (
             "link_catalog",
-            "The cross-server link map: every enrolled link record (the NTRanch servers and apps templates and cookbooks reference), freeze-verified, with kind, namespace, role, and tool groups. Optional `kind` filter: mcp-server | app | downstream-reference. Descriptive only — a link grants no authority and performs no call.",
+            "Cross-server link map: every enrolled, freeze-verified link record — kind, namespace, role, tool groups. Optional `kind` filter: mcp-server | app | downstream-reference. Descriptive only — grants no authority, performs no call.",
             schema(&[("kind", s())], &[]),
         ),
     ];
@@ -514,6 +514,36 @@ mod tests {
                 assert_eq!(a.idempotent_hint, Some(true), "{}", tool.name);
             }
         }
+    }
+
+    #[test]
+    fn tools_list_payload_stays_on_the_diet() {
+        // Token diet (2026-12-23): the bare tools/list payload is
+        // budgeted at 2,500 tokens on the conformance instrument
+        // (cl100k_base over `json.dumps(tools)`). Before the diet:
+        // 9,381 bytes / 2,561 tokens. After: 8,834 bytes / 2,462
+        // tokens (live probe of the deployed binary). This test
+        // pins the achieved size so the diet cannot silently
+        // regrow: compact serialized bytes of the served tool
+        // array and total description chars, both measured on
+        // the Rust side (compact serde output runs shorter than
+        // the instrument's spaced, ascii-escaped dumps).
+        let tools = tool_definitions();
+        assert_eq!(tools.len(), 10);
+        let values: Vec<Value> = tools
+            .iter()
+            .map(|t| serde_json::to_value(t).expect("tool serializes"))
+            .collect();
+        let bytes = serde_json::to_string(&values).expect("array serializes").len();
+        assert!(bytes <= 8_800, "tools/list compact bytes regrew: {bytes}");
+        let desc_chars: usize = tools
+            .iter()
+            .map(|t| t.description.as_ref().map_or(0, |d| d.chars().count()))
+            .sum();
+        assert!(
+            desc_chars <= 2_050,
+            "description prose regrew: {desc_chars} chars"
+        );
     }
 
     #[test]
