@@ -7,7 +7,7 @@
         "versionNote": "Development register 0.18.0 (two-register versioning: no 1.0 claim). 0.18.0 adds the catalogue_list index mode (S2 of the CCR benefit study, 2026-12-08): the default view is the compact routing index (id, family, format, Bloch content label, status); mode \"full\" returns the historical summary listing byte-identically. Derived from the live surface at 6583ee4c per the derivation clause."
       },
       "io.github.NTRanch/boudoir/generated-from": {
-        "date": "2026-12-23",
+        "date": "2026-12-24",
         "generator": "gunsmith 0.15.0",
         "sourceCommit": "4105e51"
       },
