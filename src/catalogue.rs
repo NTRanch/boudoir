@@ -20,6 +20,13 @@
 //! - Enrolment re-validates the whole catalogue after
 //!   writing and rolls back on any failure, so the store
 //!   is never left holding a state its own census rejects.
+//! - Replacement is enrolment's governed sibling, not an
+//!   overwrite: it governs an already-enrolled cell,
+//!   refuses a missing id or a pending slot by name, may
+//!   not change the cell's family, format, path, or Bloch
+//!   label, and runs the same snapshot / census / rollback
+//!   transaction. A document that already freezes to the
+//!   recorded freeze is a no-op.
 //! - Instance kinds (V2) enrol only against an
 //!   already-enrolled base structure: the store resolves
 //!   the document's `base_template` reference, refuses
@@ -233,6 +240,21 @@ pub struct FreezeRepair {
     pub id: String,
     pub recorded: String,
     pub computed: String,
+}
+
+/// One governed replacement by [`Store::replace`]: the
+/// enrolled entry whose document was replaced, with the
+/// recorded freeze before and after. `no_op` marks a
+/// replacement whose document already froze to the
+/// recorded freeze — nothing was written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplaceOutcome {
+    pub id: String,
+    pub family: String,
+    pub format: String,
+    pub previous_freeze_sha256: String,
+    pub freeze_sha256: String,
+    pub no_op: bool,
 }
 
 /// Validate a document under its family's law; returns
@@ -895,6 +917,132 @@ impl Store {
             format,
             freeze_sha256: freeze,
             fulfilled_pending,
+        })
+    }
+
+    /// Governed replacement of an enrolled document. See
+    /// the module docs for the store's law; replacement
+    /// adds its own:
+    ///
+    /// - The document must validate under its family's
+    ///   law and name an entry that is already enrolled.
+    ///   A missing id refuses by name (`BDR-NOTFOUND`):
+    ///   replacement governs standing content, and the
+    ///   additive route for new content is enrolment. A
+    ///   pending slot refuses by name (`BDR-PENDING`):
+    ///   fulfilling a pending slot is enrolment's act.
+    /// - The replacement may not move the cell: the
+    ///   document's family and format must equal the
+    ///   standing entry's, and the entry's path and Bloch
+    ///   content label are preserved. Only the document,
+    ///   its recorded freeze, and the entry's provenance
+    ///   — the replacement act's own, held to the same
+    ///   manifest-grade law as enrolment's — change.
+    /// - A document that already freezes to the recorded
+    ///   freeze is a no-op: nothing is written and the
+    ///   outcome says so.
+    /// - The write itself is enrolment's transaction
+    ///   shape: snapshot manifest + entries + standing
+    ///   file, write the canonical bytes, rewrite the
+    ///   manifest, re-run the whole-catalogue census, and
+    ///   roll everything back on any failure.
+    pub fn replace(&mut self, document: &Value, provenance: &Value) -> BdrResult<ReplaceOutcome> {
+        native::read_provenance(provenance, "replacement")?;
+        let (id, format, family) = validate_family_document(document)?;
+        if native::is_instance_format(&format) {
+            self.validate_instance(document)?;
+        }
+        let freeze = native::freeze_of(document);
+        let existing = self.get_entry(&id).ok_or_else(|| {
+            BdrError::not_found(format!(
+                "no catalogue entry with id `{id}` — replacement governs an enrolled cell; new content enrols"
+            ))
+        })?;
+        if existing.status == "pending" {
+            return Err(BdrError::pending(format!(
+                "entry `{id}` is a pending enrolment; its source has not landed: {} — fulfilling a pending slot is enrolment's act, not replacement's",
+                existing.pending_source.as_deref().unwrap_or("(unnamed)")
+            )));
+        }
+        if existing.family != family || existing.format != format {
+            return Err(BdrError::manifest(format!(
+                "entry `{id}` is family `{}` / format `{}`; the replacement document is family `{family}` / format `{format}` — a replacement may not change a cell's identity",
+                existing.family, existing.format
+            )));
+        }
+        let previous_freeze = existing.sha256.clone().unwrap_or_default();
+        if freeze == previous_freeze {
+            return Ok(ReplaceOutcome {
+                id,
+                family,
+                format,
+                previous_freeze_sha256: previous_freeze,
+                freeze_sha256: freeze,
+                no_op: true,
+            });
+        }
+        let rel_path = existing
+            .path
+            .clone()
+            .unwrap_or_else(|| format!("templates/{id}.json"));
+
+        // Snapshot for rollback: manifest bytes, entries,
+        // and the standing document file (enrolment shape).
+        let manifest_path = self.root.join("catalogue.json");
+        let manifest_before = std::fs::read(&manifest_path).ok();
+        let entries_before = self.entries.clone();
+        let file_path = self.root.join(&rel_path);
+        let file_before = std::fs::read(&file_path).ok();
+
+        let rollback = |store: &mut Store| {
+            store.entries = entries_before.clone();
+            if let Some(bytes) = &manifest_before {
+                let _ = std::fs::write(&manifest_path, bytes);
+            }
+            match &file_before {
+                Some(bytes) => {
+                    let _ = std::fs::write(&file_path, bytes);
+                }
+                None => {
+                    let _ = std::fs::remove_file(&file_path);
+                }
+            }
+        };
+
+        let mut bytes = to_canonical_json(document);
+        bytes.push('\n');
+        std::fs::write(&file_path, bytes.as_bytes())
+            .map_err(|e| BdrError::io(format!("cannot write template file: {e}")))?;
+        let slot = self
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .expect("entry present");
+        slot.sha256 = Some(freeze.clone());
+        slot.provenance = provenance.clone();
+        if let Err(e) = self.write_manifest() {
+            rollback(self);
+            return Err(e);
+        }
+        let census = self.validate_all();
+        if census["ok"] != Value::Bool(true) {
+            let first = census["failures"]
+                .as_array()
+                .and_then(|f| f.first())
+                .cloned()
+                .unwrap_or(Value::Null);
+            rollback(self);
+            return Err(BdrError::manifest(format!(
+                "post-replacement census failed; replacement rolled back: {first}"
+            )));
+        }
+        Ok(ReplaceOutcome {
+            id,
+            family,
+            format,
+            previous_freeze_sha256: previous_freeze,
+            freeze_sha256: freeze,
+            no_op: false,
         })
     }
 }
