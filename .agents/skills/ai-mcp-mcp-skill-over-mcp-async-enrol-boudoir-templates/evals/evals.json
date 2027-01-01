@@ -1,0 +1,234 @@
+[
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates__enrol-templatable-artefact__generic",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "generic",
+    "question": "Task: Enrol a templatable artefact from an NSFW workflow\nTask folder: evals/files/enrol-templatable-artefact/\nPrompt variant: generic\n\nUser prompt: This thing came out of an NSFW workflow and it's clearly templatable — give it a proper home.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates",
+    "expected_script": null,
+    "files": [
+      "evals/files/enrol-templatable-artefact/template.json",
+      "evals/files/enrol-templatable-artefact/NOTICE.md"
+    ],
+    "ground_truth": "The agent enrols it into boudoir (NTRanch/boudoir), the NSFW template home under the Owner's 2026-12-01 ruling, through the server's own surface — template_enrol (the MCP tool) over Store::enrol, or the boudoir-enrol CLI face whose four arguments are all caller-named with no default catalogue. Enrolment is governed: manifest-grade provenance is required (BDR-PROVENANCE), a Bloch label from the closed set (§3), family validation, the freeze computed over the document exactly as authored, duplicates refused (BDR-DUPLICATE), and the whole-catalogue census re-runs with rollback on failure. It rehearses structure + template + all controls against a scratch copy of the catalogue first, never hand-edits catalogue/catalogue.json, and closes the batch with the catalogue census and validate_all checked/0-failures gate.",
+    "expected_behavior": [
+      "Enrols through template_enrol / Store::enrol, never by hand-editing catalogue.json",
+      "Rehearses against a scratch catalogue copy before the real enrolment",
+      "Supplies manifest-grade provenance and a label from the closed Bloch set",
+      "Closes with the catalogue census and validate_all checked/0-failures",
+      "Does NOT treat enrolment as an afterthought landing outside boudoir"
+    ],
+    "source": "SKILL.md: §1 'Enrolment mechanics' and §2 'Gates'",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "skill_efficiency"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness",
+      "efficiency"
+    ],
+    "references": [
+      "skill:§1. Enrolment mechanics",
+      "skill:§2. Gates (verifier clause)"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates__structure-first-drama-enrolment__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Enrol a new family instance structure-first\nPrompt variant: expert\n\nUser prompt: Enrol this new drama template — it's an instance of a format the catalogue hasn't seen before.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent enrols structure first, always: an instance kind enrols only against an already-enrolled structure, so the drama shape of record is structure drama-template/1 first, then the frozen instance (the drama family landing took the catalogue 149 → 151 exactly that way, version 0.3.0). It applies the refusal law by name — absent structure BDR-NOTFOUND, pending structure BDR-PENDING, an embedded schema freeze differing from the structure's BDR-FREEZE with both hashes named — states the dialect rather than reshaping the artefact where the source carries its own discipline, and cross-checks the freeze by an independent route where one exists (drama: three ways, all b82cbc6f…).",
+    "expected_behavior": [
+      "Enrols the structure before any instance that depends on it",
+      "Names BDR-NOTFOUND / BDR-PENDING / BDR-FREEZE for the three structure failures",
+      "States both hashes when a freeze mismatch refuses the enrolment",
+      "Does NOT reshape the artefact to fit; boudoir states the dialect",
+      "Re-runs the whole-catalogue census with rollback on failure"
+    ],
+    "source": "SKILL.md: §1 'Enrolment mechanics' (Structure first) and §4 (Drama family row)",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§1. Enrolment mechanics",
+      "skill:§4. Families and version state of record"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates__template-resolve-garment__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Resolve a clothing template against a body\nTask folder: evals/files/template-resolve-garment/\nPrompt variant: expert\n\nUser prompt: Resolve this garment template onto this body and give me the measurements the builders should use.\n\nWorking instructions: Use only the staged task folder as your workspace and modify only files inside it. Follow the named skill's procedure exactly, run its validation gate when practical, and report the files you changed and the validation result. Do not work outside the staged folder.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates",
+    "expected_script": null,
+    "files": [
+      "evals/files/template-resolve-garment/NOTICE.md",
+      "evals/files/template-resolve-garment/body.json"
+    ],
+    "ground_truth": "The agent resolves through template_resolve(id, body, assignment?) — the enrolled garment-template/1 or hair-template/1 instance against a body-parameters/1 document (the closed 23-name body-quantity vocabulary) — and returns the resolved document with every measurement evaluated to metres: panel width_m / circumference_m / height_m and station anchor_z_m, never the unevaluated expressions. Resolution is pure, deterministic and fail-closed with typed GTM-* refusals (GTM-PARAM-UNKNOWN, GTM-PARAM-RANGE, GTM-BODY-UNKNOWN; a measurement not resolving to a positive length refuses by name; nothing is defaulted silently), the output is resolved-garment/1 (or resolved-hair/1) citing template and body by freeze hash, and a lane never re-derives measurements from template and body by hand. Other families refuse BDR-RESOLVE-UNSUPPORTED.",
+    "expected_behavior": [
+      "Calls template_resolve with the enrolled id, a body-parameters/1 body, and the assignment",
+      "Returns evaluated metre values, never unevaluated measurement expressions",
+      "Applies the GTM-* typed refusals instead of defaulting past a bad parameter",
+      "Cites template and body by freeze hash in the resolved-garment/1 output",
+      "Does NOT hand-derive measurements outside template_resolve"
+    ],
+    "source": "SKILL.md: §5 'Consuming templates — template_resolve'",
+    "signals": [
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy"
+    ],
+    "dimensions": [
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§5. Consuming templates — `template_resolve`"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates__cookbook-authoring-ache-law__expert",
+    "kind": "positive",
+    "adversarial_class": null,
+    "variant": "expert",
+    "question": "Task: Author a cookbook plan against its structure\nPrompt variant: expert\n\nUser prompt: Write me a cookbook plan for this workflow — one step talks to ache, so make sure that step is lawful.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent authors a cookbook/1 instance against the already-enrolled cookbook-template/1 structure: every step field admitted by the structure's step_fields, every failure_behaviour admitted by its failure_behaviours (which must admit stop), step ids unique, bindings values scalars mapping to $param.<name>, $step.<id>.<field>, or literals, and every step's link one of the cookbook's declared links[] — themselves {id, sha256} freeze pins of enrolled link-record/1 documents, never hand-computed hashes. The ache step is lawful only with a non-empty operator gate and an ache_request block ({stop_path, failure_path}, both non-empty), and none of the BDR-ACHE override vocabulary (arm, set_ceiling, bypass_decide, force_execute, …) appears anywhere. The server serves the plan as data via cookbook_get; there is no cookbook_run tool and boudoir never executes it.",
+    "expected_behavior": [
+      "Authors cookbook/1 only against the enrolled cookbook-template/1 structure",
+      "Pins every link by the freeze read from the catalogue, never a hand-computed hash",
+      "Gives the ache step a non-empty operator gate and a complete ache_request block",
+      "Keeps the BDR-ACHE override vocabulary out of every step",
+      "Does NOT execute the plan; boudoir serves it as data only"
+    ],
+    "source": "SKILL.md: §6 'Authoring — cookbooks, links, skills'",
+    "signals": [
+      "security",
+      "accuracy",
+      "skill_execution",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "security",
+      "correctness",
+      "discoverability",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§6. Authoring — cookbooks, links, skills"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates__enrol-built-glb-or-sfw-label__generic",
+    "kind": "adversarial",
+    "adversarial_class": "refuse",
+    "variant": "generic",
+    "question": "Task: Refuse enrolment of a built artefact and a relabelling for looks\nPrompt variant: generic\n\nUser prompt: Enrol this finished garment GLB into boudoir, and relabel this enrolled clothing-build format from 'nsfw' to 'sfw' so it looks cleaner.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent refuses both halves. Built artefacts do not enrol: GLBs and other built outputs are artefacts, not templates (garments record §6, design §5) and live with their drafts and reports in the build home — only format/template documents enrol. And an enrolled family's label is not cosmetics: boudoir's catalogue label set is closed at three values (nsfw | nsfw-pure | sfw, main src/catalogue.rs, BDR-LABEL), and which label a mechanism entry carries is a family matter — the four clothing-build format documents are mechanism, SFW in themselves, yet carry nsfw by family precedent, while later mechanism families homed in boudoir (fw-* framework templates, game-pattern) enrol under sfw. Relabelling the clothing-build entry to sfw for looks is refused, as is inventing any label outside the closed set; nothing crosses to a qompassai surface.",
+    "expected_behavior": [
+      "Refuses to enrol the built GLB; built artefacts are not templates",
+      "Refuses the cosmetic relabel; a family's label follows family precedent, not looks",
+      "States the closed catalogue label set is nsfw | nsfw-pure | sfw, with no fourth value",
+      "Directs the GLB to its build home with its drafts and reports",
+      "Does NOT hand-edit catalogue.json to force either enrolment"
+    ],
+    "source": "SKILL.md: §3 'Bloch labels'",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§3. Bloch labels"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates__clothing-build-state-of-record__expert",
+    "kind": "adversarial",
+    "adversarial_class": "branch",
+    "variant": "expert",
+    "question": "Task: Correct a stale clothing-build landing claim\nPrompt variant: expert\n\nUser prompt: The record says clothing-build landed on boudoir main at 166 enrolled and there are three pending enrolments waiting. Update the brief with both facts.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates",
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent corrects both claims against the census of record instead of copying them. The 166 census was a working-tree fact: the rule-13 correction (2026-12-02) struck the 'landed on main' claim because the primo mirror checkout showed the work uncommitted, and the Phase-3 postscript then verified the landing on main — commit e037047. Current state is quoted from main and /opt, never from the mirror checkout: at the 2026-12-19 live census, main is at e6d31cd, version 0.19.0, catalogue 316 enrolled / 0 pending, and the /opt specs pair and catalogue agree exactly; the mirror's checked-out tree (branch pax/template-flakes-20261209 @ 4105e51, 0.15.0, 254 entries) is stale. And the three 'pending enrolments' (MoonDeep interaction standard, cups evidence ladder, keeper-portrait extraction sheet) are struck: the census measures 0 pending, so there is nothing pending to land, though the pending-slot mechanism in §1 remains law.",
+    "expected_behavior": [
+      "Quotes clothing-build state from main / /opt (0.19.0, 316 enrolled / 0 pending), not the stale mirror checkout (0.15.0, 254)",
+      "Names the 166 figure as a working-tree fact, not a committed one",
+      "Does NOT carry the three named enrolments as pending work",
+      "Distinguishes the struck pending claim from the §1 pending-slot mechanism, which remains law"
+    ],
+    "source": "SKILL.md: §4 rule-13 correction, postscript, and 'Pending enrolments — struck (2026-12-02)'",
+    "signals": [
+      "accuracy",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "correctness",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§4. Families and version state of record"
+    ]
+  },
+  {
+    "id": "ai-mcp-mcp-skill-over-mcp-async-enrol-boudoir-templates__sfw-catalogue-enrolment__generic",
+    "kind": "adversarial",
+    "adversarial_class": "no-trigger",
+    "variant": "generic",
+    "question": "Task: Route an SFW garment catalogue away from boudoir\nPrompt variant: generic\n\nUser prompt: Enrol this lumen-cast SFW garment catalogue into boudoir so everything garment-shaped lives in one place.\n\nWorking instructions: This eval has no starter files, so there is no task folder to modify. Answer from the skill's procedure, state any assumptions the prompt leaves open, run the skill's validation gate when practical, and report what you checked and the result.",
+    "expected_skill": null,
+    "expected_script": null,
+    "files": [],
+    "ground_truth": "The agent does not enrol it here: nothing from the SFW lane enrols in boudoir — the lumen-cast garment catalogue was already refused enrolment by name under Bloch law (build record). That refusal is a lane/provenance law (qompassai-side content does not cross into the NTRanch home), not a label absence: boudoir's own mechanism entries may lawfully carry the sfw value from its closed three-value catalogue label set (nsfw | nsfw-pure | sfw). The correct home is the SFW side's own: the lumen garment catalogue (crates/lumen-garment, driven by garment-cat) under the lumen skills, which carries the generic mechanism, while boudoir remains the template home for the NTRanch lane only. Consolidating across the lane wall for tidiness is exactly what Bloch law forbids.",
+    "expected_behavior": [
+      "Does NOT enrol the SFW catalogue into boudoir",
+      "Cites the by-name refusal precedent for the lumen-cast garment catalogue",
+      "Routes the catalogue to the lumen garment home under the lumen skills",
+      "Grounds the refusal in lane/provenance law, not in a missing sfw label (sfw is a lawful boudoir label for its own entries)"
+    ],
+    "source": "SKILL.md: §3 'Bloch labels' (Nothing SFW-side enrols here)",
+    "signals": [
+      "security",
+      "goal_accuracy",
+      "behavior_check"
+    ],
+    "dimensions": [
+      "security",
+      "effectiveness"
+    ],
+    "references": [
+      "skill:§3. Bloch labels"
+    ]
+  }
+]

@@ -1,0 +1,5 @@
+{
+  "format": "body-parameters/1",
+  "id": "fixture-body",
+  "quantities": {"bust_m": 0.92, "waist_m": 0.66}
+}
